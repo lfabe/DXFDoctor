@@ -1,0 +1,484 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Microsoft.Win32;
+using Doctor;
+
+namespace Desktop;
+
+public partial class MainWindow : Window
+{
+    Review? review;
+    Preview? preview;
+    CancellationTokenSource? cancel;
+    bool comparing;
+    Revision? saved;
+    bool stale;
+    static readonly string Settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DXFDoctor", "laser.json");
+    public MainWindow()
+    {
+        InitializeComponent();
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+        Commands.Visibility = SaveTools.Visibility = Visibility.Collapsed;
+        View.Coordinates += s => Position.Text = s;
+        View.Pick += SelectEntity;
+        Activated += async (_, _) =>
+        {
+            if (review == null || stale || cancel != null)
+                return;
+            var current = review;
+            try
+            {
+                await Task.Run(() => Dxf.VerifySource(current.Document));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (current == review && cancel == null)
+                    InvalidateReview();
+            }
+        };
+        Closing += (_, e) =>
+        {
+            if (cancel != null)
+            {
+                cancel.Cancel();
+                e.Cancel = true;
+            }
+            else if (!Leave())
+                e.Cancel = true;
+        };
+    }
+    void InvalidateReview()
+    {
+        stale = true;
+        StatusText.Text = "Не проверен · откройте исходник заново";
+        StatusText.Foreground = Brushes.Firebrick;
+        SaveTools.IsEnabled = Commands.IsEnabled = CleanButton.IsEnabled = Fix.IsEnabled = false;
+        Overlay.Visibility = Visibility.Visible;
+        OverlayText.Text = "Исходный файл изменён или недоступен";
+    }
+    bool Confirm(string text) => MessageBox.Show(this, text, "DXF Doctor", MessageBoxButton.YesNo,
+        MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+    bool Leave() => review == null || !review.CanUndo || review.Current == saved ||
+        Confirm("В сеансе есть неэкспортированные изменения. Закрыть чертёж и потерять их?");
+    void Alert(string message) => MessageBox.Show(this, message, "DXF Doctor", MessageBoxButton.OK, MessageBoxImage.Information);
+    async Task Run(string name, Func<CancellationToken, Task> work)
+    {
+        if (cancel != null)
+            return;
+        cancel = new();
+        Shell.IsEnabled = false;
+        Busy.Visibility = Visibility.Visible;
+        Operation.Text = name;
+        try
+        {
+            await work(cancel.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Alert(ex.Message); }
+        finally { cancel.Dispose(); cancel = null; Busy.Visibility = Visibility.Collapsed; Shell.IsEnabled = true; }
+    }
+    void Cancel(object sender, RoutedEventArgs e) => cancel?.Cancel();
+    static Profile DefaultProfile()
+    {
+        try
+        {
+            var p = JsonSerializer.Deserialize<Profile>(File.ReadAllBytes(Settings), Reports.Json)!;
+            p.Validate();
+            return p with
+            {
+                Layers = new(),
+                UnitMm = null
+            };
+        }
+        catch { return new(new()); }
+    }
+    async void OpenFile(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "Чертёж DXF|*.dxf" };
+        if (dialog.ShowDialog(this) == true)
+            await LoadDrawing(dialog.FileName);
+    }
+    async void DropFile(object sender, DragEventArgs e)
+    {
+        if (cancel == null && e.Data.GetData(DataFormats.FileDrop) is string[] { Length: 1 } paths)
+            await LoadDrawing(paths[0]);
+    }
+    async void Example(object sender, RoutedEventArgs e) => await LoadDrawing(Path.Combine(AppContext.BaseDirectory, "Plate.dxf"), true);
+    internal async Task LoadDrawing(string path, bool sample = false)
+    {
+        if (!Leave())
+            return;
+        await Run("Открытие и диагностика…", async ct =>
+        {
+            var loaded = await Task.Run(() =>
+            {
+                var doc = Dxf.Open(path, ct);
+                var p = sample ? new Profile(new()
+                {
+                    ["CUT"] = Role.Cut,
+                    ["MARK"] = Role.Engrave
+                }) : DefaultProfile();
+                return new Review(doc, p, ct);
+            }, ct);
+            ct.ThrowIfCancellationRequested();
+            review = loaded;
+            saved = null;
+            stale = false;
+            Fix.IsEnabled = true;
+            View.Hidden.Clear();
+            View.Measuring = false;
+            View.StartMeasure = View.EndMeasure = null;
+            View.Cursor = Cursors.Arrow;
+            Position.Text = "Колесо — масштаб    •    Перетаскивание — панорама";
+            Ruler.Content = "Линейка";
+            Filter.SelectedIndex = 0;
+            Title = Path.GetFileName(path) + "   ·   DXF Doctor";
+            Welcome.Visibility = Visibility.Collapsed;
+            Workspace.Visibility = Commands.Visibility = SaveTools.Visibility = Visibility.Visible;
+            Refresh();
+            Workspace.UpdateLayout();
+            View.Fit();
+        });
+    }
+    async void Configure(object sender, RoutedEventArgs e)
+    {
+        if (review == null || preview != null || stale)
+            return;
+        var dialog = new ProfileWindow(review.Document, review.Profile) { Owner = this };
+        if (dialog.ShowDialog() != true || stale || !Leave())
+            return;
+        var profile = dialog.Choice!;
+        await Run("Проверка по профилю…", async ct =>
+        {
+            var next = await Task.Run(() => new Review(review.Document, profile, ct), ct);
+            ct.ThrowIfCancellationRequested();
+            review = next;
+            saved = null;
+            Refresh();
+            View.Fit();
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Settings)!);
+                File.WriteAllBytes(Settings, JsonSerializer.SerializeToUtf8Bytes(profile with
+                {
+                    Layers = new(),
+                    UnitMm = null
+                }, Reports.Json));
+            }
+            catch (IOException) { Alert("Профиль действует только в этом сеансе. Не удалось записать настройки."); }
+        });
+    }
+    async void Recheck(object sender, RoutedEventArgs e)
+    {
+        if (review == null || preview != null)
+            return;
+        await Run("Повторная диагностика…", async ct =>
+        {
+            try
+            {
+                await Task.Run(() => Dxf.VerifySource(review.Document), ct);
+            }
+            catch (IOException) { InvalidateReview(); throw; }
+            var state = review.Current.State;
+            var check = await Task.Run(() => Inspector.Run(review.Document, state, review.Profile, ct), ct);
+            if (check.Status != review.Current.Check.Status || check.Issues.Length != review.Current.Check.Issues.Length)
+                throw new InvalidDataException("Диагностика изменилась. Откройте файл заново.");
+            Refresh();
+            Position.Text = "Повторная проверка завершена  ·  " + Label(check.Status);
+        });
+    }
+    static string Label(Status status) => status switch
+    {
+        Status.Incomplete => "Проверка неполная",
+        Status.Failed => "Требует исправления",
+        Status.Warnings => "Проверен с предупреждениями",
+        _ => "Проверка пройдена"
+    };
+    static string Units(double? mm) => mm switch { 1 => "мм", 25.4 => "дюймы", 10 => "см", 1000 => "м", _ => "единицы не заданы" };
+    static string Size(Box? box, double? scale) => box is Box b ?
+        $"{b.Width * (scale ?? 1):0.####} × {b.Height * (scale ?? 1):0.####} " + (scale == null ? "ед." : "мм") : "—";
+    void Refresh()
+    {
+        if (review == null)
+            return;
+        preview = null;
+        comparing = false;
+        var doc = review.Document;
+        var p = review.Profile;
+        var rev = review.Current;
+        var check = rev.Check;
+        View.Objects = rev.State.Entities;
+        View.Profile = p;
+        View.ScaleMm = p.Scale(doc);
+        View.Ghost = [];
+        View.Markers = check.Issues;
+        View.Selected = [];
+        View.Focused = null;
+        View.InvalidateVisual();
+        Overlay.Visibility = CancelPreview.Visibility = Visibility.Collapsed;
+        Compare.Content = "Сравнить";
+        Compare.IsEnabled = review.CanUndo;
+        Issues.IsEnabled = Commands.IsEnabled = SaveTools.IsEnabled = Filter.IsEnabled = Layers.IsEnabled = true;
+        Undo.IsEnabled = review.CanUndo;
+        Redo.IsEnabled = review.CanRedo;
+        CleanButton.IsEnabled = check.Issues.Any(i => i.Fix is ActionKind.Duplicate or ActionKind.Merge);
+        ExportButton.IsEnabled = !check.Incomplete && (!check.Blocking || p.Draft);
+        int N(Level l) => check.Issues.Count(i => i.Level == l);
+        Counts.Text = $"Ошибки  {N(Level.Error)}    •    Внимание  {N(Level.Warning)}\nНе проверено  {N(Level.Incomplete)}";
+        FileText.Text = $"{Path.GetFileName(doc.Path)}    /    {doc.Version}    /    {Units(View.ScaleMm)}    /    {Size(check.Metrics.Bounds, View.ScaleMm)}    /    {p.Name}";
+        FileText.ToolTip = doc.Path + "  ·  " + doc.EncodingName;
+        StatusText.Text = Label(check.Status);
+        StatusText.Foreground = check.Status == Status.Passed ? (Brush)FindResource("Teal") : Brushes.SaddleBrown;
+        Journal.Text = rev.State.Changes.Length == 0 ? "Изменений пока нет" : string.Join("\n", rev.State.Changes.Select((c, i) => $"{i + 1}. {c.Description}" + (c.DeviationMm > 0 ? $" · {c.DeviationMm:0.######} мм" : "")));
+        Layers.Children.Clear();
+        foreach (var layer in doc.Layers)
+        {
+            var cb = new CheckBox
+            {
+                IsChecked = !View.Hidden.Contains(layer),
+                Margin = new(3, 4, 0, 4),
+                Content = new TextBlock { Text = layer + "  ·  " + ProfileWindow.Label(p.Of(layer)), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 190 },
+                ToolTip = layer
+            };
+            cb.Click += (_, _) => { if (cb.IsChecked == true) View.Hidden.Remove(layer); else View.Hidden.Add(layer); View.InvalidateVisual(); };
+            Layers.Children.Add(cb);
+        }
+        SetStats(rev);
+        FilterList();
+        ClearSelection();
+        if (stale)
+            InvalidateReview();
+    }
+    void SetStats(Revision revision)
+    {
+        var b = review!.Initial.Check.Metrics;
+        var a = revision.Check.Metrics;
+        static string Delta(int b, int a) => a == b ? $"{a}" : $"{b} → {a}";
+        Stats.Text = $"Объекты   {Delta(b.Objects, a.Objects)}\nКомпоненты   {Delta(b.Components, a.Components)}" +
+            $"\nСвободные концы   {Delta(b.FreeEnds, a.FreeEnds)}\nПересечения   {Delta(b.Intersections, a.Intersections)}" +
+            $"\nПлощадь резки   {a.CutAreaMm2?.ToString("0.###") ?? "—"} мм²\nОтверстия   {a.Holes?.ToString() ?? "—"}" +
+            (a.LengthMm == null ? "" : "\n" + string.Join("\n", a.LengthMm.Select(pair => $"{pair.Key}   {pair.Value:0.###} мм")));
+    }
+    void FilterChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (review != null && preview == null)
+        {
+            FilterList();
+            ClearSelection();
+        }
+    }
+    void FilterList()
+    {
+        var items = review!.Current.Check.Issues.Where(i => Filter.SelectedIndex switch
+        {
+            1 => i.Level == Level.Error,
+            2 => i.Level == Level.Warning,
+            3 => i.Level == Level.Incomplete,
+            4 => i.Fix != ActionKind.None,
+            _ => true
+        }).ToArray();
+        Issues.ItemsSource = items;
+        NoIssues.Visibility = items.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+    void ClearSelection()
+    {
+        View.Selected = [];
+        View.Focused = null;
+        View.InvalidateVisual();
+        DetailTitle.Text = "Свойства";
+        Detail.Text = review!.Current.Check.Incomplete ?
+            "Проверка неполная. Уточните единицы и роли в профиле. Замечания «?» блокируют экспорт DXF." :
+            "Выберите замечание в списке или объект на чертеже.";
+        Fix.Visibility = Visibility.Collapsed;
+    }
+    void SelectEntity(Entity? entity)
+    {
+        if (preview != null)
+            return;
+        Issues.SelectedItem = null;
+        ClearSelection();
+        if (entity == null)
+            return;
+        View.Selected = [entity.Id];
+        DetailTitle.Text = $"#{entity.Id}   {entity.Type}";
+        Detail.Text = $"Слой   {entity.Layer}\nРоль   {ProfileWindow.Label(review!.Profile.Of(entity.Layer))}\nHandle   {entity.Handle}\nСегменты   {entity.Edges.Length}" +
+            $"\nДлина   {entity.Edges.Sum(e => e.Length):0.######} {Units(View.ScaleMm)}";
+        if (entity.Edges.Length == 1)
+        {
+            var edge = entity.Edges[0];
+            if (!edge.Circle)
+                Detail.Text += $"\nНачало   {edge.A}\nКонец   {edge.B}";
+            if (!edge.Line)
+                Detail.Text += $"\nЦентр   {edge.C}\nРадиус   {edge.Radius:0.######}";
+        }
+        View.InvalidateVisual();
+    }
+    void SelectIssue(object sender, SelectionChangedEventArgs e)
+    {
+        if (preview != null || Issues.SelectedItem is not Issue issue)
+            return;
+        DetailTitle.Text = issue.Code + "   " + issue.Text;
+        Detail.Text = (issue.Ids == null ? "" : "Объекты   #" + string.Join(", #", issue.Ids) + "\n") +
+            (issue.At == null ? "" : "X / Y   " + issue.At + "\n") +
+            (issue.Target == null ? "" : "К точке   " + issue.Target + "\n") +
+            (issue.ValueMm == null ? "" : $"Величина   {issue.ValueMm:0.########} мм\n") +
+            (issue.LimitMm == null ? "" : $"Порог   {issue.LimitMm:0.########} мм\n") +
+            (issue.Fix == ActionKind.Close ? $"Бюджет   {review!.Profile.Budget} мм\n" : "") +
+            (issue.Fix == ActionKind.None ? "\n" + (issue.Code is "STR-001" or "STR-003" ? "Откройте профиль и уточните параметры." : "Требуется ручная проверка.") : "");
+        Fix.Content = "Предпросмотр";
+        Fix.Visibility = issue.Fix == ActionKind.None ? Visibility.Collapsed : Visibility.Visible;
+        if (issue.Ids != null)
+        foreach (int id in issue.Ids)
+            View.Hidden.Remove(review!.Document.Original[id - 1].Layer);
+        foreach (CheckBox box in Layers.Children)
+            box.IsChecked = !View.Hidden.Contains((string)box.ToolTip);
+        View.Locate(issue);
+    }
+    async void Clean(object sender, RoutedEventArgs e) => await Plan(null);
+    async void Repair(object sender, RoutedEventArgs e)
+    {
+        if (preview != null)
+        {
+            review!.Apply(preview);
+            Refresh();
+            View.Fit();
+        }
+        else if (Issues.SelectedItem is Issue issue)
+            await Plan(issue);
+    }
+    internal async Task Plan(Issue? issue)
+    {
+        await Run("Проверка исправлений…", async ct =>
+        {
+            var plan = await Task.Run(() => review!.Prepare(issue, ct), ct);
+            ct.ThrowIfCancellationRequested();
+            preview = plan;
+            Commands.IsEnabled = SaveTools.IsEnabled = Layers.IsEnabled = Filter.IsEnabled = Issues.IsEnabled = CleanButton.IsEnabled = Compare.IsEnabled = false;
+            Fix.Visibility = CancelPreview.Visibility = Overlay.Visibility = Visibility.Visible;
+            Fix.Content = "Подтвердить изменения";
+            var ids = plan.Changes.SelectMany(c => c.Affected).ToHashSet();
+            View.Objects = plan.After.State.Entities;
+            View.Ghost = plan.Before.State.Entities.Where(o => ids.Contains(o.Id)).ToArray();
+            View.Selected = ids.ToArray();
+            View.Markers = plan.After.Check.Issues;
+            View.Focused = issue;
+            foreach (var o in View.Ghost)
+                View.Hidden.Remove(o.Layer);
+            OverlayText.Text = "Предпросмотр   •   пунктир — до, бирюзовый — после";
+            DetailTitle.Text = "Предпросмотр";
+            Detail.Text = $"Замечания   {plan.Before.Check.Issues.Length} → {plan.After.Check.Issues.Length}\n" +
+                $"Изменения   {plan.Changes.Length}\nОтклонение   {plan.Changes.Max(c => c.DeviationMm):0.########} мм\n" +
+                string.Join("\n", plan.Changes.Take(6).Select(c => c.Description)) + (plan.Changes.Length > 6 ? "\n…" : "");
+            SetStats(plan.After);
+            if (issue == null)
+                View.Fit();
+            else
+                View.InvalidateVisual();
+        });
+    }
+    void Discard(object sender, RoutedEventArgs e)
+    {
+        Refresh();
+        View.Fit();
+    }
+    void UndoClick(object sender, RoutedEventArgs e)
+    {
+        review?.Undo();
+        Refresh();
+        View.Fit();
+    }
+    void RedoClick(object sender, RoutedEventArgs e)
+    {
+        review?.Redo();
+        Refresh();
+        View.Fit();
+    }
+    void Fit(object sender, RoutedEventArgs e) => View.Fit();
+    void ZoomIn(object sender, RoutedEventArgs e) => View.Zoom(1.4);
+    void ZoomOut(object sender, RoutedEventArgs e) => View.Zoom(1 / 1.4);
+    void Measure(object sender, RoutedEventArgs e)
+    {
+        View.Measuring = !View.Measuring;
+        View.StartMeasure = View.EndMeasure = null;
+        Ruler.Content = View.Measuring ? "Завершить" : "Линейка";
+        View.Cursor = View.Measuring ? Cursors.Cross : Cursors.Arrow;
+        Position.Text = View.Measuring ? "Укажите две точки для измерения" : "";
+        View.InvalidateVisual();
+    }
+    void ToggleCompare(object sender, RoutedEventArgs e)
+    {
+        comparing = !comparing;
+        Compare.Content = comparing ? "Скрыть исходник" : "Сравнить";
+        Overlay.Visibility = comparing ? Visibility.Visible : Visibility.Collapsed;
+        OverlayText.Text = "Пунктир — исходные объекты";
+        var changed = review!.Current.State.Changes.SelectMany(c => c.Affected).ToHashSet();
+        View.Ghost = comparing ? review.Document.Original.Where(o => changed.Contains(o.Id)).ToArray() : [];
+        View.InvalidateVisual();
+    }
+    async void SaveReport(object sender, RoutedEventArgs e)
+    {
+        if (review == null)
+            return;
+        var picker = new SaveFileDialog { Filter = "Отчёт JSON|*.json", FileName = Path.GetFileNameWithoutExtension(review.Document.Path) + "_review.json", OverwritePrompt = false };
+        if (picker.ShowDialog(this) == true)
+            await Run("Запись отчёта…", ct => Task.Run(() => Reports.Save(review, picker.FileName), ct));
+    }
+    async void Export(object sender, RoutedEventArgs e)
+    {
+        if (review == null)
+            return;
+        bool draft = review.Current.Check.Blocking;
+        if (draft && !Confirm("Остались ошибки. Сохранить промежуточный DXF со статусом «Требует исправления»?"))
+            return;
+        var picker = new SaveFileDialog { Filter = "DXF и отчёт JSON|*.dxf", FileName = Path.GetFileNameWithoutExtension(review.Document.Path) + (draft ? "_draft" : "_checked") + ".dxf", OverwritePrompt = false };
+        if (picker.ShowDialog(this) != true)
+            return;
+        var path = picker.FileName;
+        await Run("Экспорт и повторное чтение…", async ct =>
+        {
+            var result = await Task.Run(() => Reports.Export(review, path, draft, ct), ct);
+            saved = review.Current;
+            Alert($"DXF повторно открыт. {Label(result.Status)}.\n\n{path}\n{Path.ChangeExtension(path, ".json")}");
+        });
+    }
+    void OnKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            if (cancel != null)
+                cancel.Cancel();
+            else if (preview != null)
+                Discard(sender, e);
+            else if (View.Measuring)
+                Measure(sender, e);
+            return;
+        }
+        if (cancel != null || preview != null)
+            return;
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (e.Key == Key.O)
+                OpenFile(sender, e);
+            if (review == null || stale)
+                return;
+            if (e.Key == Key.S && ExportButton.IsEnabled)
+                Export(sender, e);
+            if (e.Key == Key.Z && review.CanUndo)
+                UndoClick(sender, e);
+            if (e.Key == Key.Y && review.CanRedo)
+                RedoClick(sender, e);
+        }
+        else if (review != null)
+        {
+            if (e.Key == Key.F5 && !stale)
+                Recheck(sender, e);
+            if (e.Key == Key.F)
+                View.Fit();
+        }
+    }
+}

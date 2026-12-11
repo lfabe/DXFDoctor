@@ -1,0 +1,47 @@
+<Application x:Class="Desktop.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Application.Resources>
+  <SolidColorBrush x:Key="Ink" Color="#172738"/>
+  <SolidColorBrush x:Key="Sub" Color="#56697A"/>
+  <SolidColorBrush x:Key="Teal" Color="#00776E"/>
+  <SolidColorBrush x:Key="Rule" Color="#DAE2E9"/>
+  <Style TargetType="Window">
+   <Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="FontSize" Value="14"/>
+   <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+   <Setter Property="UseLayoutRounding" Value="True"/>
+  </Style>
+  <Style TargetType="Button">
+   <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Background" Value="#EFF3F7"/>
+   <Setter Property="Padding" Value="13,8"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="2"/>
+   <Setter Property="Template"><Setter.Value>
+    <ControlTemplate TargetType="Button">
+     <Border Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}" x:Name="Box">
+      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" TargetName="Box" Value="0.78"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" TargetName="Box" Value="0.6"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" TargetName="Box" Value="0.38"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="{StaticResource Teal}"/>
+  </Style>
+  <Style x:Key="Tool" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Foreground" Value="#E8F5FF"/><Setter Property="Background" Value="#24394E"/>
+   <Setter Property="Padding" Value="10,6"/><Setter Property="FontSize" Value="13"/>
+  </Style>
+  <Style x:Key="Muted" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="{StaticResource Sub}"/><Setter Property="FontSize" Value="13"/>
+   <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style x:Key="H" TargetType="TextBlock">
+   <Setter Property="FontSize" Value="17"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style TargetType="ComboBox"><Setter Property="Padding" Value="6,5"/><Setter Property="MinHeight" Value="30"/></Style>
+  <Style TargetType="TextBox"><Setter Property="Padding" Value="7,5"/><Setter Property="BorderBrush" Value="#ACBAC6"/></Style>
+ </Application.Resources>
+</Application>

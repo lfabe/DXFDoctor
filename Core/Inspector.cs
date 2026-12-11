@@ -1,0 +1,338 @@
+using static System.Math;
+using static Doctor.Edge;
+
+namespace Doctor;
+
+public static class Inspector
+{
+    record Segment(Edge E, Entity Owner, Box Bounds, Role Role);
+    record Tip(int Index, P Point);
+    public static Result Run(Document doc, State state, Profile profile, CancellationToken ct = default)
+    {
+        profile.Validate();
+        var issues = doc.Problems.ToList();
+        double? scale = profile.Scale(doc);
+        double mm = scale ?? 1;
+        if (scale == null)
+            issues.Add(new("STR-001", Level.Incomplete, "Укажите единицы чертежа в профиле"));
+        else if (doc.UnitMm != null && doc.UnitMm != scale)
+            issues.Add(new("STR-001", Level.Incomplete, "Единицы отличаются от заголовка DXF"));
+        double near = scale == null ? 0 : profile.Near / mm;
+        double gap = scale == null ? 0 : profile.Gap / mm;
+        var layers = new HashSet<string>();
+        var lengths = new Dictionary<string, double>();
+        var list = new List<Segment>();
+        Box? bounds = null;
+        int total = 0;
+        void Check()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (issues.Count > 50000)
+                throw new InvalidDataException("Более 50 000 замечаний. Разделите чертёж или уменьшите допуски.");
+        }
+        foreach (var o in state.Entities)
+        {
+            Check();
+            var role = profile.Of(o.Layer);
+            if (layers.Add(o.Layer) && role == Role.Unassigned)
+                issues.Add(new("STR-003", Level.Incomplete, "Назначьте роль слоя «" + o.Layer + "»", o.Anchor, [o.Id]));
+            foreach (var e in o.Edges)
+            {
+                Check();
+                total++;
+                var b = e.Bounds();
+                bounds = bounds?.Union(b) ?? b;
+                lengths[o.Layer] = lengths.GetValueOrDefault(o.Layer) + e.Length * mm;
+                if (role == Role.Construction)
+                    continue;
+                if (e.Length <= Eps)
+                {
+                    issues.Add(new("GEO-003", Level.Error, "Нулевая длина", e.A, [o.Id], e.Length * scale, Eps * scale));
+                    continue;
+                }
+                if (scale != null && e.Length * mm < profile.Short)
+                    issues.Add(new("GEO-004", Level.Warning, "Короткий сегмент", e.Point(.5), [o.Id], e.Length * mm, profile.Short));
+                list.Add(new(e, o, b, role));
+            }
+        }
+        if (!list.Any(s => s.Role == Role.Cut))
+            issues.Add(new("STR-005", Level.Incomplete, "Нет геометрии резки для лазерного профиля"));
+        bool canEdit = issues.All(i => i.Level != Level.Incomplete);
+        var seg = list.ToArray();
+        var parent = Enumerable.Range(0, seg.Length).ToArray();
+        int Root(int n)
+        {
+            while (n != parent[n])
+            {
+                parent[n] = parent[parent[n]];
+                n = parent[n];
+            }
+            return n;
+        }
+        var nodes = new Dictionary<(string, long, long), List<Tip>>();
+        var ends = new List<Tip>?[seg.Length * 2];
+        void Connect(int i, P p)
+        {
+            var layer = seg[i / 2].Owner.Layer;
+            long x = (long)Floor(p.X / Eps), y = (long)Floor(p.Y / Eps);
+            List<Tip>? node = null;
+            for (long a = x - 1; a <= x + 1 && node == null; a++)
+                for (long b = y - 1; b <= y + 1; b++)
+                    if (nodes.TryGetValue((layer, a, b), out var n) && (n[0].Point - p).Len() <= Eps)
+                    {
+                        node = n;
+                        break;
+                    }
+            if (node == null)
+                nodes[(layer, x, y)] = node = [];
+            else
+                parent[Root(i / 2)] = Root(node[0].Index / 2);
+            node.Add(new(i, p));
+            ends[i] = node;
+        }
+        for (int i = 0; i < seg.Length; i++)
+        {
+            Check();
+            if (seg[i].E.Circle)
+                continue;
+            Connect(2 * i, seg[i].E.A);
+            Connect(2 * i + 1, seg[i].E.B);
+        }
+        var free = new List<Tip>();
+        var branched = new HashSet<int>();
+        foreach (var node in nodes.Values)
+        {
+            Check();
+            var s = seg[node[0].Index / 2];
+            if (node.Count == 1)
+                free.Add(node[0]);
+            if (node.Count > 2)
+                branched.Add(Root(node[0].Index / 2));
+            if (node.Count > 2)
+                issues.Add(new("GEO-010", Severity(s), "Ветвление · " + node.Count + " концов",
+                node[0].Point, node.Select(t => seg[t.Index / 2].Owner.Id).Distinct().ToArray()));
+        }
+        var candidates = new List<int>[free.Count];
+        for (int i = 0; i < free.Count; i++)
+            candidates[i] = [];
+        if (gap > Eps)
+        foreach (var (i, j) in Pairs(free.Select(t => Box.Of(t.Point)).ToArray(), gap, ct))
+        {
+            var a = free[i];
+            var b = free[j];
+            var s = seg[a.Index / 2];
+            var v = seg[b.Index / 2];
+            if (s.Owner.Layer != v.Owner.Layer || a.Index / 2 == b.Index / 2 || (a.Point - b.Point).Len() > gap)
+                continue;
+            candidates[i].Add(j);
+            candidates[j].Add(i);
+            if (candidates[i].Count > 500 || candidates[j].Count > 500)
+                throw new InvalidDataException("Слишком много соседей. Уменьшите порог разрыва.");
+        }
+        for (int i = 0; i < free.Count; i++)
+        {
+            Check();
+            var a = free[i];
+            var s = seg[a.Index / 2];
+            if (s.Role != Role.Cut || !profile.ClosedCut)
+                continue;
+            if (candidates[i].Count == 0)
+                issues.Add(new("GEO-008", Level.Error, "Свободный конец", a.Point, [s.Owner.Id]));
+            if (candidates[i].Count > 1)
+                issues.Add(new("GEO-010", Level.Error, "Несколько вариантов замыкания", a.Point, [s.Owner.Id], null, profile.Gap));
+            foreach (int j in candidates[i])
+            {
+                if (j <= i)
+                    continue;
+                var b = free[j];
+                var v = seg[b.Index / 2];
+                double size = (a.Point - b.Point).Len() * mm;
+                bool moveA = s.Owner.Editable && s.Owner.Type == "LINE";
+                // Prefer extending a line along its own axis over rotating its neighbour.
+                if (moveA && v.Owner.Editable && v.Owner.Type == "LINE")
+                {
+                    var d = b.Point - a.Point;
+                    moveA = Abs((s.E.B - s.E.A).Cross(d)) / s.E.Length
+                        <= Abs((v.E.B - v.E.A).Cross(d)) / v.E.Length;
+                }
+                var mover = moveA ? s : v;
+                bool allowed = canEdit && profile.Join && candidates[i].Count == 1 && candidates[j].Count == 1
+                    && Root(a.Index / 2) == Root(b.Index / 2) && !branched.Contains(Root(a.Index / 2))
+                    && mover.Owner.Type == "LINE" && mover.Owner.Editable
+                    && size <= profile.Budget && !state.Changes.Any(c => c.Kind == ActionKind.Close && c.Affected.Contains(mover.Owner.Id));
+                issues.Add(new("GEO-005", Level.Error, "Разрыв контура", moveA ? a.Point : b.Point,
+                    moveA ? [s.Owner.Id, v.Owner.Id] : [v.Owner.Id, s.Owner.Id], size, profile.Gap,
+                    allowed ? ActionKind.Close : ActionKind.None, moveA ? b.Point : a.Point));
+                Check();
+            }
+        }
+        int crossings = 0;
+        var wholeCopies = new HashSet<(int, int)>();
+        foreach (var (i, j) in Pairs(seg.Select(s => s.Bounds).ToArray(), Max(near, Eps), ct))
+        {
+            Check();
+            var a = seg[i];
+            var b = seg[j];
+            var x = a.E;
+            var y = b.E;
+            int[] ids = [a.Owner.Id, b.Owner.Id];
+            var level = a.Role == Role.Cut && b.Role == Role.Cut ? Level.Error : Level.Warning;
+            bool safe = canEdit && profile.Clean && a.Owner.Editable && b.Owner.Editable && ids[0] != ids[1] &&
+                a.Owner.Type == b.Owner.Type && a.Owner.Layer == b.Owner.Layer && a.Owner.Attributes == b.Owner.Attributes;
+            bool exact = x.Same(y, 0);
+            if (exact || near > 0 && x.Same(y, near))
+            {
+                if (exact && safe && !wholeCopies.Add((ids[0], ids[1])))
+                    continue;
+                issues.Add(new("GEO-001", level, exact ? "Точный дубликат" : "Близкий дубликат", x.Point(.5), ids,
+                    exact ? 0 : null, exact ? 0 : profile.Near, exact && safe ? ActionKind.Duplicate : ActionKind.None));
+                if (exact)
+                    continue;
+            }
+            if (x.Overlap(y))
+            {
+                var u = x.Union(y);
+                issues.Add(new("GEO-002", level, "Наложение отрезков",
+                    (x.A + x.B + y.A + y.B - u.A - u.B) * .5, ids, (x.Length + y.Length - u.Length) * scale, 0,
+                    safe && a.Owner.Type == "LINE" && x.CanMerge(y) ? ActionKind.Merge : ActionKind.None));
+                continue;
+            }
+            bool same = Root(i) == Root(j);
+            foreach (var (p, tangent) in x.Hits(y).Distinct())
+            {
+                if (same && x.End(p) && y.End(p))
+                    continue;
+                bool touch = tangent || x.End(p) || y.End(p);
+                crossings++;
+                issues.Add(new(same ? "GEO-006" : touch ? "GEO-015" : "GEO-007", level,
+                    same ? "Самопересечение" : touch ? "Касание контуров" : "Пересечение контуров", p, ids));
+                if (x.End(p) != y.End(p) && a.Owner.Layer == b.Owner.Layer)
+                    issues.Add(new("GEO-010", level, "Т-образное соединение", p, ids));
+            }
+        }
+        var groups = Enumerable.Range(0, seg.Length).GroupBy(Root).ToArray();
+        double? area = null;
+        int? holes = null;
+        Contour[]? nesting = null;
+        var cuts = groups.Where(g => seg[g.First()].Role == Role.Cut).ToArray();
+        if (canEdit && !issues.Any(i => i.Level == Level.Error) && cuts.Length <= 2000
+            && nodes.Values.All(n => seg[n[0].Index / 2].Role != Role.Cut || n.Count == 2))
+        {
+            (area, holes, nesting) = Areas(cuts, seg, ends, mm, ct);
+        }
+        return new(issues.OrderByDescending(i => i.Fix != ActionKind.None).ThenBy(i => i.Level).ThenBy(i => i.Code, StringComparer.Ordinal).ToArray(),
+            new(state.Entities.Length, total, groups.Length, free.Count, crossings, bounds, scale == null ? null : lengths, area, holes, nesting));
+    }
+
+    static Level Severity(Segment s) => s.Role == Role.Cut ? Level.Error : Level.Warning;
+
+    // A bounding volume hierarchy limits candidate pairs without quantizing curves.
+    static IEnumerable<(int, int)> Pairs(Box[] boxes, double tol, CancellationToken ct)
+    {
+        if (boxes.Length == 0)
+            yield break;
+        int[] index = Enumerable.Range(0, boxes.Length).ToArray();
+        Box[] tree = new Box[4 * boxes.Length];
+        void Build(int n, int l, int r)
+        {
+            ct.ThrowIfCancellationRequested();
+            var b = boxes[index[l]];
+            for (int i = l + 1; i < r; i++)
+                b = b.Union(boxes[index[i]]);
+            tree[n] = b;
+            if (r - l <= 12)
+                return;
+            var byX = b.Width >= b.Height;
+            Array.Sort(index, l, r - l, Comparer<int>.Create((a, c) => byX ?
+                boxes[a].Center.X.CompareTo(boxes[c].Center.X) : boxes[a].Center.Y.CompareTo(boxes[c].Center.Y)));
+            Build(n * 2, l, (l + r) / 2);
+            Build(n * 2 + 1, (l + r) / 2, r);
+        }
+        Build(1, 0, index.Length);
+        var stack = new Stack<(int, int, int)>();
+        long budget = 30000000;
+        for (int i = 0; i < boxes.Length; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            stack.Push((1, 0, index.Length));
+            while (stack.TryPop(out var item))
+            {
+                var (n, l, r) = item;
+                if (!boxes[i].Overlaps(tree[n], tol))
+                    continue;
+                if (r - l > 12)
+                {
+                    stack.Push((n * 2, l, (l + r) / 2));
+                    stack.Push((n * 2 + 1, (l + r) / 2, r));
+                }
+                else
+                for (int k = l; k < r; k++)
+                {
+                    int j = index[k];
+                    if (j > i && boxes[i].Overlaps(boxes[j], tol))
+                    {
+                        if (--budget < 0)
+                            throw new InvalidDataException("Превышен лимит пар объектов.");
+                        yield return (i, j);
+                    }
+                }
+            }
+        }
+    }
+
+    // Green's theorem plus signed circular segments. Determine nesting with a ray
+    // avoiding all vertices and tangencies, or leave the metrics undefined.
+    static (double?, int?, Contour[]?) Areas(IGrouping<int, int>[] groups, Segment[] seg, List<Tip>?[] ends, double mm, CancellationToken ct)
+    {
+        if (groups.Sum(g => (long)g.Count()) * groups.Length > 5000000)
+            return default;
+        var nesting = new List<Contour>();
+        double sum = 0;
+        int holes = 0;
+        foreach (var group in groups)
+        {
+            ct.ThrowIfCancellationRequested();
+            int start = group.First() * 2, i = start;
+            P p = seg[start / 2].E.A;
+            double twice = 0;
+            int count = 0;
+            do
+            {
+                var e = seg[i / 2].E;
+                twice += (i % 2 == 0 ? 1 : -1) * ((e.A - p).Cross(e.B - p) + e.Radius * e.Radius * (e.Sweep - Sin(e.Sweep)));
+                if (e.Circle)
+                    break;
+                var node = ends[i ^ 1]!;
+                i = node[0].Index == (i ^ 1) ? node[1].Index : node[0].Index;
+                if (++count > seg.Length)
+                    return default;
+            } while (i != start);
+            int depth = 0;
+            foreach (var other in groups)
+            {
+                if (other == group)
+                    continue;
+                bool inside = false;
+                var ray = new Edge(p, p + new P(1e11, 1.324717957e10));
+                foreach (var j in other)
+                {
+                    var e = seg[j].E;
+                    foreach (var (q, t) in ray.Hits(e))
+                    {
+                        if (t || e.End(q))
+                            return default;
+                        inside = !inside;
+                    }
+                }
+                if (inside)
+                    depth++;
+            }
+            bool hole = depth % 2 == 1;
+            if (hole)
+                holes++;
+            sum += (hole ? -1 : 1) * Abs(twice) / 2;
+            nesting.Add(new(group.Select(j => seg[j].Owner.Id).Distinct().ToArray(), depth, Abs(twice) * mm * mm / 2));
+        }
+        return (sum * mm * mm, holes, nesting.ToArray());
+    }
+}

@@ -1,0 +1,8 @@
+bin/
+obj/
+dist/
+artifacts/
+*.user
+.vs/
+TestResults/
+/CONCEPT.md
