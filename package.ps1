@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $target = Join-Path $PSScriptRoot 'dist/DXFDoctor'
-dotnet publish Desktop -c Release -m:1 -r win-x64 --self-contained true -p:UseSharedCompilation=false -p:CopyOutputSymbolsToPublishDirectory=false -o $target
+dotnet publish Desktop -c Release -m:1 -r win-x64 --self-contained true -p:UseSharedCompilation=false -p:DebugType=None -o $target
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
 
 $config = Get-Content -LiteralPath "$target/DXFDoctor.runtimeconfig.json" -Raw | ConvertFrom-Json
@@ -18,5 +18,7 @@ foreach ($framework in $config.runtimeOptions.includedFrameworks) {
 }
 Get-Content -LiteralPath README.md | Where-Object { $_ -notlike '![[]*' } | Set-Content -LiteralPath "$target/README.txt" -Encoding utf8
 $archive = Join-Path $PSScriptRoot 'dist/DXFDoctor-0.1.0-win-x64.zip'
+$files = Get-ChildItem -LiteralPath $target -Recurse -File
+if ($files.Extension -contains '.pdb') { throw 'Unexpected debug symbols in dist/DXFDoctor. Use a clean publish folder.' }
 Compress-Archive -LiteralPath $target -DestinationPath $archive -Force
 Get-FileHash -LiteralPath $archive
