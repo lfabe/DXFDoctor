@@ -88,8 +88,19 @@
         <Button Style="{StaticResource Tool}" Content="−" Click="ZoomOut"/>
         <Button Style="{StaticResource Tool}" Content="+" Click="ZoomIn"/>
         <Button Style="{StaticResource Tool}" x:Name="Ruler" Content="Линейка" Click="Measure" ToolTip="Укажите две точки · Shift без привязки · Esc завершить"/>
-        <Button Style="{StaticResource Tool}" x:Name="Magnet" Content="Магнит ✓" Visibility="Collapsed" Click="ToggleMagnet" ToolTip="Включить или выключить привязку · удерживайте Shift для свободного измерения"/>
+        <Button Style="{StaticResource Tool}" x:Name="FillButton" Content="Заливка ✓" Click="ToggleFill" ToolTipService.ShowOnDisabled="True"/>
+        <Button Style="{StaticResource Tool}" x:Name="DimsButton" Content="Габариты ✓" Click="ToggleDimensions" ToolTip="Ширина и высота геометрии резки. Если роли не заданы, показан весь чертёж."/>
         <Button Style="{StaticResource Tool}" x:Name="Compare" Content="Сравнить" Click="ToggleCompare"/>
+       </WrapPanel>
+       <WrapPanel x:Name="MeasureTools" DockPanel.Dock="Top" Visibility="Collapsed" Margin="9,0,9,4">
+        <ComboBox x:Name="MeasureChoice" Width="160" Margin="2" SelectedIndex="0" SelectionChanged="MeasureChanged" ToolTip="Режим измерения">
+         <ComboBoxItem>Расстояние</ComboBoxItem>
+         <ComboBoxItem>Диаметр</ComboBoxItem>
+         <ComboBoxItem>Радиус</ComboBoxItem>
+         <ComboBoxItem>Угол</ComboBoxItem>
+         <ComboBoxItem>Зазор</ComboBoxItem>
+        </ComboBox>
+        <Button Style="{StaticResource Tool}" x:Name="Magnet" Content="Магнит ✓" Click="ToggleMagnet" ToolTip="Включить или выключить привязку · удерживайте Shift для свободного измерения"/>
        </WrapPanel>
        <TextBlock DockPanel.Dock="Bottom" Text="Колесо — масштаб    •    Перетаскивание — панорама" x:Name="Position" Foreground="#B8CADA" Margin="14,8" FontSize="12" TextWrapping="Wrap"/>
        <Grid>
@@ -107,9 +118,39 @@
         <Button x:Name="CancelPreview" Click="Discard" Content="Отменить просмотр" Visibility="Collapsed"/>
         <Separator Margin="0,16"/>
         <TextBlock Style="{StaticResource H}" Text="Показатели"/>
-        <TextBlock x:Name="CutLength" Margin="0,9,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource Teal}"
-                   ToolTip="Сумма длин на слоях резки. Дубликаты и наложения учитываются до очистки."/>
-        <TextBlock x:Name="Stats" Margin="0,9,0,0" Style="{StaticResource Muted}" LineHeight="21"/>
+        <Border Background="#E8F6F3" CornerRadius="7" Padding="10,7" Margin="0,9,0,9">
+         <StackPanel>
+          <TextBlock x:Name="CutLength" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource Teal}"
+                     ToolTip="Сумма длин на слоях резки. Дубликаты и наложения учитываются до очистки."/>
+          <TextBlock x:Name="Mass" Margin="0,3,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource Teal}"/>
+         </StackPanel>
+        </Border>
+        <ItemsControl x:Name="Indicators" FontSize="13">
+         <ItemsControl.ItemTemplate><DataTemplate>
+          <DockPanel Margin="0,2">
+           <TextBlock Text="{Binding Value}" DockPanel.Dock="Right" FontWeight="SemiBold" MaxWidth="123" TextWrapping="Wrap" TextAlignment="Right"/>
+           <TextBlock Text="{Binding Key}" Foreground="{StaticResource Sub}" TextWrapping="Wrap"/>
+          </DockPanel>
+         </DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock x:Name="StockHint" Margin="0,5,0,2" FontSize="12" Foreground="{StaticResource Sub}" TextWrapping="Wrap"/>
+        <TextBlock Text="Материал" FontWeight="SemiBold" Margin="0,10,0,5"/>
+        <ComboBox x:Name="MaterialList" SelectionChanged="MaterialChanged" ToolTip="Справочные плотности. Уточните значение для вашей марки."/>
+        <Grid Margin="0,7,0,0">
+         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel Margin="0,0,4,0">
+          <TextBlock Text="Толщина, мм" FontSize="12" Margin="0,0,0,3"/>
+          <TextBox x:Name="ThicknessInput" TextChanged="SheetChanged" MaxLength="12" AutomationProperties.Name="Толщина в миллиметрах"/>
+         </StackPanel>
+         <StackPanel Grid.Column="1" Margin="4,0,0,0">
+          <TextBlock Text="Плотность, кг/м³" FontSize="12" Margin="0,0,0,3"/>
+          <TextBox x:Name="DensityInput" TextChanged="SheetChanged" MaxLength="12" AutomationProperties.Name="Плотность в кг/м³"/>
+         </StackPanel>
+        </Grid>
+        <TextBlock Name="SheetHint" Margin="0,5,0,0" Style="{StaticResource Muted}"/>
+        <Expander Header="Геометрия и слои" Margin="0,12,0,0">
+         <TextBlock x:Name="Stats" Margin="0,5,0,0" Style="{StaticResource Muted}" LineHeight="21"/>
+        </Expander>
         <Separator Margin="0,16"/>
         <TextBlock Text="Журнал изменений" Style="{StaticResource H}"/>
         <TextBlock Name="Journal" Style="{StaticResource Muted}" Margin="0,10,0,0" LineHeight="21"/>

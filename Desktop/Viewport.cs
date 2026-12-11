@@ -6,7 +6,7 @@ using static System.Math;
 
 namespace Desktop;
 
-public sealed class Viewport : FrameworkElement
+public sealed partial class Viewport : FrameworkElement
 {
     public event Action<string>? Coordinates;
     public event Action<Entity?>? Pick;
@@ -52,8 +52,9 @@ public sealed class Viewport : FrameworkElement
         StartMeasure = EndMeasure = hover = null;
         pointer = null;
         snap = null;
+        ResetSegmentMeasure();
         Cursor = enabled ? Cursors.Cross : Cursors.Arrow;
-        Coordinates?.Invoke(enabled ? "Укажите две точки  •  Shift — без привязки" : "");
+        Coordinates?.Invoke(enabled ? MeasureHint : "");
         DrawRuler();
     }
 
@@ -95,7 +96,7 @@ public sealed class Viewport : FrameworkElement
     void Frame(Box b)
     {
         center = b.Center;
-        zoom = Clamp(Min(Max(1, ActualWidth - 110) / Max(b.Width, 0.001), Max(1, ActualHeight - 130) / Max(b.Height, 0.001)), 1e-7, 1e8);
+        zoom = Clamp(Min(Max(1, ActualWidth - 134) / Max(b.Width, 0.001), Max(1, ActualHeight - 152) / Max(b.Height, 0.001)), 1e-7, 1e8);
         RefreshPointer();
         InvalidateVisual();
     }
@@ -198,6 +199,7 @@ public sealed class Viewport : FrameworkElement
         pointer = null;
         hover = null;
         snap = null;
+        ClearSegmentHover();
         if (Measuring) DrawRuler();
     }
 
@@ -206,6 +208,12 @@ public sealed class Viewport : FrameworkElement
         if (!Measuring) return;
         pointer = position;
         var raw = World(position);
+        if (Mode != MeasureMode.Distance)
+        {
+            TrackSegment(raw, commit);
+            DrawRuler();
+            return;
+        }
         snap = SnapEnabled && !bypass
             ? (magnet ??= new MeasureSnap(Objects)).Find(raw, 10 / zoom, Hidden,
                 EndMeasure == null ? StartMeasure : null)
@@ -234,6 +242,8 @@ public sealed class Viewport : FrameworkElement
         {
             double d = ((EndMeasure ?? p) - a).Len();
             text += "     ↔  " + LengthText(d);
+            var delta = (EndMeasure ?? p) - a;
+            text += $"     ΔX  {delta.X * (ScaleMm ?? 1):0.####}     ΔY  {delta.Y * (ScaleMm ?? 1):0.####}";
         }
         Coordinates?.Invoke(text);
     }
@@ -284,8 +294,7 @@ public sealed class Viewport : FrameworkElement
                         using (var ctx = shape.Open())
                         {
                             ctx.BeginFigure(a, false, false);
-                            ctx.ArcTo(b, new(r, r), 0, Abs(e.Sweep) > PI,
-                                e.Sweep > 0 ? SweepDirection.Counterclockwise : SweepDirection.Clockwise, true, false);
+                            AddEdge(ctx, e);
                         }
                         shape.Freeze();
                         dc.DrawGeometry(null, pen, shape);
@@ -293,7 +302,12 @@ public sealed class Viewport : FrameworkElement
                 }
             }
         }
+        bool allCutsVisible = !Hidden.Any(layer => Profile?.Of(layer) == Role.Cut);
+        if (FillMaterial && allCutsVisible && ShapeMetrics?.Nesting is { } contours)
+            DrawMaterial(dc, contours);
         Draw(Objects, null);
+        if (Dimensions && allCutsVisible && (ShapeMetrics?.CutBounds ?? ShapeMetrics?.Bounds) is Box extent)
+            DrawDimensions(dc, extent);
         if (selected.Count > 0)
             Draw(Objects, new(Active, 3), true);
         if (Ghost.Length > 0)
@@ -349,6 +363,12 @@ public sealed class Viewport : FrameworkElement
             double y = Clamp(at.Y, 2, Max(2, ActualHeight - height - 2));
             dc.DrawRoundedRectangle(color, null, new Rect(x, y, width, height), 4, 4);
             dc.DrawText(caption, new Point(x + 8, y + 4));
+        }
+        if (Mode != MeasureMode.Distance)
+        {
+            DrawSegmentMeasure(dc, Label);
+            dc.Pop();
+            return;
         }
         if (StartMeasure is P first)
         {

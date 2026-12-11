@@ -52,6 +52,8 @@ class Program
                 if (w.Issues.Items.Count != 5)
                     throw new Exception("Expected 5 issues, got " + w.Issues.Items.Count);
                 Capture("plate");
+                if (w.Mass.Text != "Масса   —" || w.FillButton.IsEnabled)
+                    throw new Exception("Open plate should not have material fill or mass");
                 var initialLength = w.CutLength.Text;
                 if (!initialLength.Contains($"{987.971:0.###} мм")) throw new Exception("Unexpected initial cut length");
                 Click(w.Ruler);
@@ -91,8 +93,48 @@ class Program
                 if (w.Issues.Items.Count != 0)
                     throw new Exception("Unresolved issues");
                 Capture("final");
+                if (!w.Mass.Text.Contains($"{.344:0.###} кг") || !w.FillButton.IsEnabled)
+                    throw new Exception("Invalid mass or missing material fill");
+                Click(w.FillButton);
+                Click(w.DimsButton);
+                if (w.View.FillMaterial || w.View.Dimensions) throw new Exception("Display toggles failed");
+                Click(w.FillButton);
+                Click(w.DimsButton);
+                w.MaterialList.SelectedIndex = 3;
+                if (!w.Mass.Text.Contains($"{.118:0.###} кг")) throw new Exception("Aluminium mass");
+                w.ThicknessInput.Text = "0";
+                if (w.Mass.Text != "Масса   —") throw new Exception("Zero thickness");
+                w.ThicknessInput.Text = "1,5";
+                if (!w.Mass.Text.Contains($"{.059:0.###} кг")) throw new Exception("Thickness update");
+                w.MaterialList.SelectedIndex = 1;
+                w.ThicknessInput.Text = "3";
+                Click(w.Ruler);
+                w.UpdateLayout();
+                w.View.Fit();
+                void SelectEdge(double x, double y) => w.View.TrackMeasure(w.View.Screen(new P(x,y)), false, true);
+                void Expect(string value)
+                {
+                    if (!w.Position.Text.Contains(value)) throw new Exception($"Expected {value}, got {w.Position.Text}");
+                }
+                w.MeasureChoice.SelectedIndex = (int)MeasureMode.Diameter;
+                SelectEdge(25, 18);
+                Expect("Ø 14 мм");
+                w.MeasureChoice.SelectedIndex = (int)MeasureMode.Radius;
+                SelectEdge(134, 50);
+                Expect("R 16 мм");
+                w.MeasureChoice.SelectedIndex = (int)MeasureMode.Angle;
+                SelectEdge(60, 0);
+                SelectEdge(175, 5);
+                Expect("45°");
+                w.MeasureChoice.SelectedIndex = (int)MeasureMode.Gap;
+                SelectEdge(25, 18);
+                SelectEdge(155, 18);
+                Expect("130 мм");
+                Capture("clearance");
+                Click(w.Ruler);
                 if (!w.CutLength.Text.Contains($"{925.029:0.###} мм")) throw new Exception("Incorrect repaired length");
                 Click(w.Undo);
+                if (w.Mass.Text != "Масса   —") throw new Exception("Undo retained stale mass");
                 Click(w.Redo);
                 Click(w.Undo);
                 Click(w.Undo);

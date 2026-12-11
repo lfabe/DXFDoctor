@@ -37,9 +37,14 @@ public record Issue(string Code, Level Level, string Text, P? At = null, int[]? 
 {
     public string Symbol => Level switch { Level.Error => "×", Level.Warning => "!", _ => "?" };
 }
-public record Contour(int[] Objects, int Depth, double AreaMm2);
+public record Contour(int[] Objects, int Depth, double AreaMm2)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Edge[] Path { get; init; } = [];
+}
 public record Metrics(int Objects, int Segments, int Components, int FreeEnds, int Intersections,
-    Box? Bounds, Dictionary<string, double>? LengthMm, double? CutLengthMm, double? CutAreaMm2, int? Holes, Contour[]? Nesting);
+    Box? Bounds, Dictionary<string, double>? LengthMm, double? CutLengthMm, double? CutAreaMm2, int? Holes, Contour[]? Nesting,
+    Box? CutBounds, double? EngravingLengthMm);
 public record Result(Issue[] Issues, Metrics Metrics)
 {
     public bool Incomplete => Issues.Any(i => i.Level == Level.Incomplete);

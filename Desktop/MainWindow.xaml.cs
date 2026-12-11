@@ -21,6 +21,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        MaterialList.ItemsSource = new[] { "Не выбран" }.Concat(Material.Catalogue.Select(m => m.Name))
+            .Append("Свой материал").ToArray();
+        MaterialList.SelectedIndex = 0;
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Commands.Visibility = SaveTools.Visibility = Visibility.Collapsed;
@@ -134,7 +137,11 @@ public partial class MainWindow : Window
             Fix.IsEnabled = true;
             View.Hidden.Clear();
             View.SetMeasuring(false);
-            Magnet.Visibility = Visibility.Collapsed;
+            MeasureTools.Visibility = Visibility.Collapsed;
+            MeasureChoice.SelectedIndex = 0;
+            MaterialList.SelectedIndex = sample ? 1 : 0;
+            DensityInput.Text = sample ? Material.Catalogue[0].DensityKgM3.ToString() : "";
+            ThicknessInput.Text = sample ? "3" : "";
             Position.Text = "Колесо — масштаб    •    Перетаскивание — панорама";
             Ruler.Content = "Линейка";
             Filter.SelectedIndex = 0;
@@ -215,7 +222,7 @@ public partial class MainWindow : Window
         var check = rev.Check;
         View.Objects = rev.State.Entities;
         View.Profile = p;
-        View.ScaleMm = p.Scale(doc);
+        View.ScaleMm = check.Issues.Any(i => i.Code == "STR-001") ? null : p.Scale(doc);
         View.Ghost = [];
         View.Markers = check.Issues;
         View.Selected = [];
@@ -246,7 +253,13 @@ public partial class MainWindow : Window
                 Content = new TextBlock { Text = layer + "  ·  " + ProfileWindow.Label(p.Of(layer)), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 190 },
                 ToolTip = layer
             };
-            cb.Click += (_, _) => { if (cb.IsChecked == true) View.Hidden.Remove(layer); else View.Hidden.Add(layer); View.InvalidateVisual(); };
+            cb.Click += (_, _) =>
+            {
+                if (cb.IsChecked == true) View.Hidden.Remove(layer);
+                else View.Hidden.Add(layer);
+                View.SetMeasuring(View.Measuring);
+                View.InvalidateVisual();
+            };
             Layers.Children.Add(cb);
         }
         SetStats(rev);
@@ -259,14 +272,63 @@ public partial class MainWindow : Window
     {
         var b = review!.Initial.Check.Metrics;
         var a = revision.Check.Metrics;
+        View.ShapeMetrics = a;
+        FillButton.IsEnabled = a.Nesting != null;
+        FillButton.Content = View.FillMaterial && FillButton.IsEnabled ? "Заливка ✓" : "Заливка";
+        FillButton.ToolTip = FillButton.IsEnabled ? "Материал и отверстия. Покажите все слои резки для заливки."
+            : "Заливка доступна после определения замкнутых контуров и площади.";
+        View.InvalidateVisual();
+        UpdateStock(revision);
         CutLength.Text = a.CutLengthMm is double length
             ? $"Длина резки   {length:0.###} мм" + (revision.Check.Incomplete ? " (частично)" : "")
             : "Длина резки   —";
         static string Delta(int b, int a) => a == b ? $"{a}" : $"{b} → {a}";
         Stats.Text = $"Объекты   {Delta(b.Objects, a.Objects)}\nКомпоненты   {Delta(b.Components, a.Components)}" +
             $"\nСвободные концы   {Delta(b.FreeEnds, a.FreeEnds)}\nПересечения   {Delta(b.Intersections, a.Intersections)}" +
-            $"\nПлощадь резки   {a.CutAreaMm2?.ToString("0.###") ?? "—"} мм²\nОтверстия   {a.Holes?.ToString() ?? "—"}" +
             (a.LengthMm == null ? "" : "\n" + string.Join("\n", a.LengthMm.Select(pair => $"{pair.Key}   {pair.Value:0.###} мм")));
+    }
+    void MaterialChanged(object sender, SelectionChangedEventArgs e)
+    {
+        int index = MaterialList.SelectedIndex - 1;
+        DensityInput.IsEnabled = index >= 0;
+        DensityInput.Text = index >= 0 && index < Material.Catalogue.Count
+            ? Material.Catalogue[index].DensityKgM3.ToString() : "";
+        if (review != null) UpdateStock(preview?.After ?? review.Current);
+    }
+    void SheetChanged(object sender, TextChangedEventArgs e)
+    {
+        if (review != null) UpdateStock(preview?.After ?? review.Current);
+    }
+    void UpdateStock(Revision revision)
+    {
+        if (review == null) return;
+        static double Number(TextBox input) =>
+            double.TryParse(input.Text.Trim().Replace(',', '.'), System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture, out double value) ? value : 0;
+        var sheet = new Sheet(MaterialList.SelectedItem as string ?? "", Number(DensityInput), Number(ThicknessInput));
+        review.Sheet = MaterialList.SelectedIndex > 0 && sheet.IsValid ? sheet : null;
+        var data = ProductionStats.Calculate(revision.Check, View.ScaleMm, review.Sheet);
+        var metrics = revision.Check.Metrics;
+        static string Unit(double? n, string unit) => n is double value ? $"{value:0.###} {unit}" : "—";
+        Mass.Text = "Масса   " + (data.MassKg is > 0 and < .001 ? Unit(data.MassKg * 1000, "г") : Unit(data.MassKg, "кг"));
+        Indicators.ItemsSource = new Dictionary<string, string>
+        {
+            ["Габариты"] = data.WidthMm == null ? "—" : $"{data.WidthMm:0.###} × {data.HeightMm:0.###} мм",
+            ["Гравировка"] = Unit(metrics.EngravingLengthMm, "мм") +
+                (revision.Check.Incomplete && metrics.EngravingLengthMm != null ? " (частично)" : ""),
+            ["Площадь детали"] = Unit(metrics.CutAreaMm2, "мм²"),
+            ["Заготовка"] = Unit(data.BlankAreaMm2, "мм²"),
+            ["Использование"] = Unit(data.UtilizationPercent, "%"),
+            ["Внешние контуры"] = data.OutsideContours?.ToString() ?? "—",
+            ["Отверстия"] = metrics.Holes?.ToString() ?? "—",
+            ["Врезки (оценка)"] = data.EstimatedPierces?.ToString() ?? "—"
+        };
+        StockHint.Text = metrics.CutAreaMm2 == null
+            ? "Площадь и масса недоступны. Проверьте роли, единицы и замкнутость контуров."
+            : "Заготовка по габаритам резки. Одна врезка на контур.";
+        SheetHint.Text = MaterialList.SelectedIndex == 0 ? "Для массы выберите материал и задайте толщину."
+            : review.Sheet == null ? "Укажите толщину до 10 000 мм и плотность до 100 000 кг/м³. Оба значения должны быть больше нуля."
+            : "Уточните плотность для вашей марки.";
     }
     void FilterChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -409,8 +471,27 @@ public partial class MainWindow : Window
     {
         View.SetMeasuring(!View.Measuring);
         Ruler.Content = View.Measuring ? "Завершить" : "Линейка";
-        Magnet.Visibility = View.Measuring ? Visibility.Visible : Visibility.Collapsed;
+        MeasureTools.Visibility = View.Measuring ? Visibility.Visible : Visibility.Collapsed;
         if (View.Measuring) View.Focus();
+    }
+    void MeasureChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (View == null || MeasureChoice.SelectedIndex < 0) return;
+        View.Mode = (MeasureMode)MeasureChoice.SelectedIndex;
+        Magnet.Visibility = View.Mode == MeasureMode.Distance ? Visibility.Visible : Visibility.Collapsed;
+        View.SetMeasuring(View.Measuring);
+    }
+    void ToggleFill(object sender, RoutedEventArgs e)
+    {
+        View.FillMaterial = !View.FillMaterial;
+        FillButton.Content = View.FillMaterial ? "Заливка ✓" : "Заливка";
+        View.InvalidateVisual();
+    }
+    void ToggleDimensions(object sender, RoutedEventArgs e)
+    {
+        View.Dimensions = !View.Dimensions;
+        DimsButton.Content = View.Dimensions ? "Габариты ✓" : "Габариты";
+        View.InvalidateVisual();
     }
     void UpdateShift(object sender, KeyEventArgs e)
     {
@@ -460,6 +541,7 @@ public partial class MainWindow : Window
     }
     void OnKey(object sender, KeyEventArgs e)
     {
+        if (e.OriginalSource is TextBox && e.Key != Key.Escape) return;
         if (e.Key == Key.Escape)
         {
             if (cancel != null)

@@ -23,6 +23,7 @@ public static class Inspector
         var lengths = new Dictionary<string, double>();
         var list = new List<Segment>();
         Box? bounds = null;
+        Box? cutBounds = null;
         int total = 0;
         void Check()
         {
@@ -42,6 +43,7 @@ public static class Inspector
                 total++;
                 var b = e.Bounds();
                 bounds = bounds?.Union(b) ?? b;
+                if (role == Role.Cut) cutBounds = cutBounds?.Union(b) ?? b;
                 lengths[o.Layer] = lengths.GetValueOrDefault(o.Layer) + e.Length * mm;
                 if (role == Role.Construction)
                     continue;
@@ -220,11 +222,15 @@ public static class Inspector
         {
             (area, holes, nesting) = Areas(cuts, seg, ends, mm, ct);
         }
-        double? cutLength = cuts.Length == 0 || issues.Any(i => i.Code == "STR-001")
+        bool unitsKnown = !issues.Any(i => i.Code == "STR-001");
+        double? engraving = unitsKnown && layers.All(l => profile.Of(l) != Role.Unassigned)
+            ? lengths.Where(pair => profile.Of(pair.Key) == Role.Engrave).Sum(pair => pair.Value)
+            : null;
+        double? cutLength = cuts.Length == 0 || !unitsKnown
             ? null
             : lengths.Where(pair => profile.Of(pair.Key) == Role.Cut).Sum(pair => pair.Value);
         return new(issues.OrderByDescending(i => i.Fix != ActionKind.None).ThenBy(i => i.Level).ThenBy(i => i.Code, StringComparer.Ordinal).ToArray(),
-            new(state.Entities.Length, total, groups.Length, free.Count, crossings, bounds, scale == null ? null : lengths, cutLength, area, holes, nesting));
+            new(state.Entities.Length, total, groups.Length, free.Count, crossings, bounds, scale == null ? null : lengths, cutLength, area, holes, nesting, cutBounds, engraving));
     }
 
     static Level Severity(Segment s) => s.Role == Role.Cut ? Level.Error : Level.Warning;
@@ -298,10 +304,12 @@ public static class Inspector
             int start = group.First() * 2, i = start;
             P p = seg[start / 2].E.A;
             double twice = 0;
+            var path = new List<Edge>();
             int count = 0;
             do
             {
                 var e = seg[i / 2].E;
+                path.Add(i % 2 == 0 ? e : e with { A = e.B, B = e.A, Sweep = -e.Sweep });
                 twice += (i % 2 == 0 ? 1 : -1) * ((e.A - p).Cross(e.B - p) + e.Radius * e.Radius * (e.Sweep - Sin(e.Sweep)));
                 if (e.Circle)
                     break;
@@ -334,7 +342,8 @@ public static class Inspector
             if (hole)
                 holes++;
             sum += (hole ? -1 : 1) * Abs(twice) / 2;
-            nesting.Add(new(group.Select(j => seg[j].Owner.Id).Distinct().ToArray(), depth, Abs(twice) * mm * mm / 2));
+            nesting.Add(new(group.Select(j => seg[j].Owner.Id).Distinct().ToArray(), depth, Abs(twice) * mm * mm / 2)
+                { Path = path.ToArray() });
         }
         return (sum * mm * mm, holes, nesting.ToArray());
     }

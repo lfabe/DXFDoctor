@@ -35,6 +35,34 @@ public sealed class MeasureSnap
         }
     }
 
+    public readonly record struct SegmentHit(int Index, Edge Edge);
+
+    public SegmentHit? PickSegment(P cursor, double radius, IReadOnlySet<string> hidden, MeasureMode mode, int skip = -1)
+    {
+        var search = Box.Of(cursor);
+        SegmentHit? hit = null;
+        for (int block = 0; block < blocks.Length; block++)
+        {
+            if (!search.Overlaps(blocks[block], radius)) continue;
+            int end = Math.Min(items.Length, (block + 1) * BlockSize);
+            for (int j = block * BlockSize; j < end; j++)
+            {
+                ref readonly var item = ref items[j];
+                if (j == skip || !search.Overlaps(item.Bounds, radius) || hidden.Contains(item.Layer)) continue;
+                var edge = item.Edge;
+                if (edge.Length <= Edge.Eps || mode == MeasureMode.Angle && !edge.Line ||
+                    mode is MeasureMode.Radius or MeasureMode.Diameter && edge.Line) continue;
+                double d = edge.Distance(cursor);
+                if (d <= radius)
+                {
+                    radius = d;
+                    hit = new(j, edge);
+                }
+            }
+        }
+        return hit;
+    }
+
     public SnapPoint? Find(P cursor, double radius, IReadOnlySet<string> hidden, P? origin = null)
     {
         var search = Box.Of(cursor);

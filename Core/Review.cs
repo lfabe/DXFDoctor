@@ -9,6 +9,7 @@ public sealed record Preview(Revision Before, Revision After, Change[] Changes);
 
 public sealed class Review
 {
+    public Sheet? Sheet { get; set; }
     public Document Document
     {
         get;
@@ -188,6 +189,12 @@ public static class Reports
             },
             review.Profile,
             EffectiveUnitMm = review.Profile.Scale(doc),
+            Production = new
+            {
+                review.Sheet,
+                Before = ProductionStats.Calculate(review.Initial.Check, review.Profile.Scale(doc), review.Sheet),
+                After = ProductionStats.Calculate(review.Current.Check, review.Profile.Scale(doc), review.Sheet)
+            },
             Before = review.Initial.Check,
             After = review.Current.Check,
             review.Current.State.Changes,
