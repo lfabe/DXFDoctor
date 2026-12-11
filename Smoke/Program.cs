@@ -47,11 +47,41 @@ class Program
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 dialog.Close();
                 Capture("unassigned");
+                if (w.CutLength.Text != "Длина резки   —") throw new Exception("Unexpected length without roles");
                 await w.LoadDrawing(sample, true);
                 if (w.Issues.Items.Count != 5)
                     throw new Exception("Expected 5 issues, got " + w.Issues.Items.Count);
                 Capture("plate");
+                var initialLength = w.CutLength.Text;
+                if (!initialLength.Contains($"{987.971:0.###} мм")) throw new Exception("Unexpected initial cut length");
+                Click(w.Ruler);
+                w.UpdateLayout();
+                var first = new P(18, 18);
+                var second = new P(162, 18);
+                var offset = new Vector(4, 3);
+                var a = w.View.Screen(first) + offset;
+                var b = w.View.Screen(second) + offset;
+                w.View.TrackMeasure(a, false, true);
+                w.View.TrackMeasure(b, false);
+                if (w.View.StartMeasure != first || !w.Position.Text.Contains("144 мм"))
+                    throw new Exception("Measurement preview failed");
+                Capture("magnet");
+                w.View.TrackMeasure(b, false, true);
+                if (w.View.EndMeasure != second) throw new Exception("Second centre not captured");
+                w.View.TrackMeasure(a, true, true);
+                if (w.View.StartMeasure == first) throw new Exception("Shift bypass failed");
+                Click(w.Magnet);
+                w.View.TrackMeasure(b, false, true);
+                if (w.View.EndMeasure == second) throw new Exception("Disabled magnet still snapped");
+                Click(w.Magnet);
+                w.View.Zoom(4, w.View.Screen(first));
+                w.View.TrackMeasure(w.View.Screen(first) + offset, false, true);
+                if (w.View.StartMeasure != first) throw new Exception("Zoomed centre not captured");
+                Click(w.Ruler);
+                w.UpdateLayout();
+                w.View.Fit();
                 await w.Plan(null);
+                if (!w.CutLength.Text.Contains($"{924.989:0.###} мм")) throw new Exception("Incorrect cleanup length");
                 Capture("cleanup");
                 Click(w.Fix);
                 w.Issues.SelectedIndex = 0;
@@ -61,12 +91,14 @@ class Program
                 if (w.Issues.Items.Count != 0)
                     throw new Exception("Unresolved issues");
                 Capture("final");
+                if (!w.CutLength.Text.Contains($"{925.029:0.###} мм")) throw new Exception("Incorrect repaired length");
                 Click(w.Undo);
                 Click(w.Redo);
                 Click(w.Undo);
                 Click(w.Undo);
                 if (w.Issues.Items.Count != 5)
                     throw new Exception("Undo failed");
+                if (w.CutLength.Text != initialLength) throw new Exception("Cut length not restored");
                 w.Width = 1000;
                 w.Height = 610;
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);

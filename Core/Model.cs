@@ -39,7 +39,7 @@ public record Issue(string Code, Level Level, string Text, P? At = null, int[]? 
 }
 public record Contour(int[] Objects, int Depth, double AreaMm2);
 public record Metrics(int Objects, int Segments, int Components, int FreeEnds, int Intersections,
-    Box? Bounds, Dictionary<string, double>? LengthMm, double? CutAreaMm2, int? Holes, Contour[]? Nesting);
+    Box? Bounds, Dictionary<string, double>? LengthMm, double? CutLengthMm, double? CutAreaMm2, int? Holes, Contour[]? Nesting);
 public record Result(Issue[] Issues, Metrics Metrics)
 {
     public bool Incomplete => Issues.Any(i => i.Level == Level.Incomplete);

@@ -11,9 +11,28 @@ public sealed class Viewport : FrameworkElement
     public event Action<string>? Coordinates;
     public event Action<Entity?>? Pick;
     public readonly HashSet<string> Hidden = [];
-    public bool Measuring;
-    public P? StartMeasure, EndMeasure;
-    public Entity[] Objects = [], Ghost = [];
+    readonly DrawingVisual rulerOverlay = new();
+    MeasureSnap? magnet;
+    Entity[] objects = [];
+    Point? pointer;
+    P? hover;
+    SnapPoint? snap;
+    public bool SnapEnabled { get; private set; } = true;
+    public bool Measuring { get; private set; }
+    public P? StartMeasure { get; private set; }
+    public P? EndMeasure { get; private set; }
+    public Entity[] Ghost = [];
+    public Entity[] Objects
+    {
+        get => objects;
+        set
+        {
+            if (ReferenceEquals(objects, value)) return;
+            objects = value;
+            magnet = null;
+            SetMeasuring(Measuring);
+        }
+    }
     public Issue[] Markers = [];
     public int[] Selected = [];
     public Issue? Focused;
@@ -22,6 +41,34 @@ public sealed class Viewport : FrameworkElement
     double zoom = 1;
     Point? drag;
     bool moved;
+    public Viewport() => AddVisualChild(rulerOverlay);
+    protected override int VisualChildrenCount => 1;
+    protected override Visual GetVisualChild(int index) =>
+        index == 0 ? rulerOverlay : throw new ArgumentOutOfRangeException(nameof(index));
+
+    public void SetMeasuring(bool enabled)
+    {
+        Measuring = enabled;
+        StartMeasure = EndMeasure = hover = null;
+        pointer = null;
+        snap = null;
+        Cursor = enabled ? Cursors.Cross : Cursors.Arrow;
+        Coordinates?.Invoke(enabled ? "Укажите две точки  •  Shift — без привязки" : "");
+        DrawRuler();
+    }
+
+    public void ToggleSnap()
+    {
+        SnapEnabled = !SnapEnabled;
+        RefreshPointer();
+    }
+
+    static bool Bypass => (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+
+    public void RefreshPointer()
+    {
+        if (Measuring && pointer is Point pos) TrackMeasure(pos, Bypass);
+    }
     static SolidColorBrush Ink(string hex)
     {
         var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
@@ -31,7 +78,7 @@ public sealed class Viewport : FrameworkElement
     static readonly Brush Back = Ink("#101D2D"), Cut = Ink("#CBEDF5"), Mark = Ink("#E7B865"),
         Muted = Ink("#8596AE"), Active = Ink("#39E2CD"), Red = Ink("#FF8377"), Blue = Ink("#85ACFF");
     static readonly Pen GridPen = new(Ink("#1C3044"), 1), AxisPen = new(Ink("#2A465D"), 1);
-    Point Screen(P p) => new(ActualWidth / 2 + (p.X - center.X) * zoom, ActualHeight / 2 - (p.Y - center.Y) * zoom);
+    internal Point Screen(P p) => new(ActualWidth / 2 + (p.X - center.X) * zoom, ActualHeight / 2 - (p.Y - center.Y) * zoom);
     P World(Point p) => center + new P(p.X - ActualWidth / 2, ActualHeight / 2 - p.Y) * (1 / zoom);
     public void Fit()
     {
@@ -49,6 +96,7 @@ public sealed class Viewport : FrameworkElement
     {
         center = b.Center;
         zoom = Clamp(Min(Max(1, ActualWidth - 110) / Max(b.Width, 0.001), Max(1, ActualHeight - 130) / Max(b.Height, 0.001)), 1e-7, 1e8);
+        RefreshPointer();
         InvalidateVisual();
     }
     public void Locate(Issue issue)
@@ -81,6 +129,7 @@ public sealed class Viewport : FrameworkElement
         var fixedPoint = World(mouse);
         zoom = Clamp(zoom * factor, 1e-7, 1e8);
         center += fixedPoint - World(mouse);
+        RefreshPointer();
         InvalidateVisual();
     }
     protected override void OnMouseWheel(MouseWheelEventArgs e) => Zoom(Pow(1.22, e.Delta / 120.0), e.GetPosition(this));
@@ -104,20 +153,14 @@ public sealed class Viewport : FrameworkElement
         ReleaseMouseCapture();
         if (moved || e.ChangedButton != MouseButton.Left)
             return;
-        var p = World(e.GetPosition(this));
         if (Measuring)
         {
-            if (StartMeasure == null || EndMeasure != null)
-            {
-                StartMeasure = p;
-                EndMeasure = null;
-            }
-            else
-                EndMeasure = p;
-            ShowPosition(p);
+            TrackMeasure(e.GetPosition(this), Bypass, commit: true);
+            return;
         }
         else
         {
+            var p = World(e.GetPosition(this));
             double min = 9 / zoom;
             Entity? selected = null;
             foreach (var o in Objects)
@@ -145,16 +188,52 @@ public sealed class Viewport : FrameworkElement
             drag = pos;
             InvalidateVisual();
         }
-        ShowPosition(World(pos));
+        if (Measuring) TrackMeasure(pos, Bypass);
+        else ShowPosition(World(pos));
     }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        pointer = null;
+        hover = null;
+        snap = null;
+        if (Measuring) DrawRuler();
+    }
+
+    internal void TrackMeasure(Point position, bool bypass, bool commit = false)
+    {
+        if (!Measuring) return;
+        pointer = position;
+        var raw = World(position);
+        snap = SnapEnabled && !bypass
+            ? (magnet ??= new MeasureSnap(Objects)).Find(raw, 10 / zoom, Hidden,
+                EndMeasure == null ? StartMeasure : null)
+            : null;
+        var p = snap?.Point ?? raw;
+        hover = p;
+        if (commit)
+        {
+            if (StartMeasure == null || EndMeasure != null)
+            {
+                StartMeasure = p;
+                EndMeasure = null;
+            }
+            else EndMeasure = p;
+        }
+        ShowPosition(p);
+        DrawRuler();
+    }
+
     public double? ScaleMm;
+    string LengthText(double d) => ScaleMm is double scale ? $"{d * scale:0.######} мм" : $"{d:0.######} ед.";
     void ShowPosition(P p)
     {
         string text = $"X  {p.X:0.####}     Y  {p.Y:0.####}";
         if (Measuring && StartMeasure is P a)
         {
             double d = ((EndMeasure ?? p) - a).Len();
-            text += ScaleMm is double s ? $"     ↔  {d * s:0.######} мм" : $"     ↔  {d:0.######} ед.";
+            text += "     ↔  " + LengthText(d);
         }
         Coordinates?.Invoke(text);
     }
@@ -250,14 +329,61 @@ public sealed class Viewport : FrameworkElement
                 dc.DrawEllipse(Mark, null, Screen(to), 4, 4);
             }
         }
-        if (Measuring && StartMeasure is P first)
+        dc.Pop();
+        DrawRuler();
+    }
+
+    // Mouse tracking only redraws this visual, not the entire DXF.
+    void DrawRuler()
+    {
+        using var dc = rulerOverlay.RenderOpen();
+        if (!Measuring || ActualWidth <= 0 || ActualHeight <= 0) return;
+        dc.PushClip(new RectangleGeometry(new Rect(RenderSize)));
+        void Label(string text, Point at, Brush color)
         {
-            dc.DrawEllipse(Active, null, Screen(first), 4, 4);
-            if (EndMeasure is P last)
+            var caption = new FormattedText(text, System.Globalization.CultureInfo.CurrentCulture,
+                FlowDirection.LeftToRight, new Typeface("Segoe UI Semibold"), 13, Back,
+                VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            double width = caption.Width + 16, height = caption.Height + 8;
+            double x = Clamp(at.X, 2, Max(2, ActualWidth - width - 2));
+            double y = Clamp(at.Y, 2, Max(2, ActualHeight - height - 2));
+            dc.DrawRoundedRectangle(color, null, new Rect(x, y, width, height), 4, 4);
+            dc.DrawText(caption, new Point(x + 8, y + 4));
+        }
+        if (StartMeasure is P first)
+        {
+            var a = Screen(first);
+            dc.DrawEllipse(Active, null, a, 4, 4);
+            if ((EndMeasure ?? hover) is P last && first != last)
             {
-                dc.DrawEllipse(Active, null, Screen(last), 4, 4);
-                dc.DrawLine(new(Active, 1.5), Screen(first), Screen(last));
+                var b = Screen(last);
+                var line = new Pen(Active, 1.7);
+                if (EndMeasure == null) line.DashStyle = DashStyles.Dash;
+                dc.DrawLine(line, a, b);
+                dc.DrawEllipse(Active, null, b, 4, 4);
+                Label(LengthText((last - first).Len()), new((a.X + b.X) / 2 + 10, (a.Y + b.Y) / 2 + 12), Active);
             }
+        }
+        if (snap is SnapPoint target)
+        {
+            var p = Screen(target.Point);
+            string name = target.Kind switch
+            {
+                SnapKind.Endpoint => "Вершина",
+                SnapKind.Center => "Центр",
+                SnapKind.Midpoint => "Середина",
+                SnapKind.Intersection => "Пересечение",
+                SnapKind.Quadrant => "Квадрант",
+                SnapKind.Perpendicular => "Перпендикуляр",
+                _ => "На объекте"
+            };
+            var pen = new Pen(Mark, 2);
+            if (target.Kind == SnapKind.Endpoint)
+                dc.DrawRectangle(null, pen, new Rect(p.X - 6, p.Y - 6, 12, 12));
+            else dc.DrawEllipse(null, pen, p, 7, 7);
+            dc.DrawLine(pen, new(p.X - 3, p.Y), new(p.X + 3, p.Y));
+            dc.DrawLine(pen, new(p.X, p.Y - 3), new(p.X, p.Y + 3));
+            Label(name, new(p.X + 13, p.Y - 36), Mark);
         }
         dc.Pop();
     }

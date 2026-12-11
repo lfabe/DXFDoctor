@@ -52,6 +52,28 @@ public class EngineTests
         Assert.True(r.Current.Check.Metrics.CutAreaMm2 > 0);
     }
     [Fact]
+    public void CutLengthSumsOnlyCutLayersIncludingCurves()
+    {
+        var profile = new Profile(new()
+        {
+            ["A"] = Role.Cut, ["B"] = Role.Cut,
+            ["C"] = Role.Engrave, ["D"] = Role.Construction
+        });
+        var body = string.Join(" ", Line, Circle, Arc.Replace("8 A", "8 B"),
+            "0 LWPOLYLINE 8 B 90 2 10 0 20 0 42 1 10 4 20 0",
+            Line.Replace("8 A", "8 C"), Circle.Replace("8 A", "8 D"));
+        Assert.Equal(10 + 17 * Math.PI, Read(body, profile).Current.Check.Metrics.CutLengthMm!.Value, 8);
+    }
+    [Fact]
+    public void CutLengthRequiresKnownUnitsAndCutGeometry()
+    {
+        var doc = Dxf.Parse(Data(Line, Header.Replace("70 4", "70 0")));
+        Assert.Null(new Review(doc, Cut).Current.Check.Metrics.CutLengthMm);
+        Assert.Null(Read(Line, new(new() { ["A"] = Role.Engrave })).Current.Check.Metrics.CutLengthMm);
+        Assert.Null(Read(Line, Cut with { UnitMm = 10 }).Current.Check.Metrics.CutLengthMm);
+        Assert.Equal(254d, new Review(doc, Cut with { UnitMm = 25.4 }).Current.Check.Metrics.CutLengthMm);
+    }
+    [Fact]
     public void UnitsAndRoles()
     {
         var doc = Dxf.Parse(Data(Circle, Header.Replace("70 4", "70 0")));
@@ -140,13 +162,16 @@ public class EngineTests
             }));
             var plan = r.Prepare(null);
             Assert.Equal(2, plan.Changes.Length);
+            Assert.Equal(19 + 14 * Math.PI, r.Initial.Check.Metrics.CutLengthMm!.Value - plan.After.Check.Metrics.CutLengthMm!.Value, 8);
             r.Apply(plan);
             Assert.Throws<InvalidOperationException>(() => r.Apply(plan));
             Assert.Throws<InvalidOperationException>(() => r.Prepare(null));
             r.Apply(r.Prepare(Assert.Single(r.Current.Check.Issues)));
             Assert.Equal(Status.Passed, r.Current.Check.Status);
             Assert.Equal(5, r.Current.Check.Metrics.Holes);
+            double finalLength = r.Current.Check.Metrics.CutLengthMm!.Value;
             r.Undo();
+            Assert.Equal(finalLength - .04, r.Current.Check.Metrics.CutLengthMm!.Value, 8);
             Assert.Equal(Status.Failed, r.Current.Check.Status);
             r.Redo();
             Assert.Equal(Status.Passed, r.Current.Check.Status);
@@ -155,7 +180,9 @@ public class EngineTests
             Assert.Equal(Status.Passed, Reports.Export(r, target).Status);
             Assert.Equal(doc.Hash, Dxf.Open(source).Hash);
             var json = JsonDocument.Parse(File.ReadAllBytes(Path.ChangeExtension(target, ".json"))).RootElement;
+            Assert.Equal($"DXF Doctor {typeof(EngineTests).Assembly.GetName().Version!.ToString(3)}", json.GetProperty("Engine").GetString());
             Assert.Equal(3, json.GetProperty("Changes").GetArrayLength());
+            Assert.Equal(finalLength, json.GetProperty("After").GetProperty("Metrics").GetProperty("CutLengthMm").GetDouble());
             Assert.Equal(Dxf.Open(target).Hash, json.GetProperty("Export").GetProperty("Hash").GetString());
             Assert.Throws<IOException>(() => Reports.Export(r, target));
         }

@@ -87,7 +87,8 @@
         <Button Style="{StaticResource Tool}" Content="Вписать" Click="Fit" ToolTip="F · двойной щелчок"/>
         <Button Style="{StaticResource Tool}" Content="−" Click="ZoomOut"/>
         <Button Style="{StaticResource Tool}" Content="+" Click="ZoomIn"/>
-        <Button Style="{StaticResource Tool}" x:Name="Ruler" Content="Линейка" Click="Measure" ToolTip="Укажите две точки · Esc завершить"/>
+        <Button Style="{StaticResource Tool}" x:Name="Ruler" Content="Линейка" Click="Measure" ToolTip="Укажите две точки · Shift без привязки · Esc завершить"/>
+        <Button Style="{StaticResource Tool}" x:Name="Magnet" Content="Магнит ✓" Visibility="Collapsed" Click="ToggleMagnet" ToolTip="Включить или выключить привязку · удерживайте Shift для свободного измерения"/>
         <Button Style="{StaticResource Tool}" x:Name="Compare" Content="Сравнить" Click="ToggleCompare"/>
        </WrapPanel>
        <TextBlock DockPanel.Dock="Bottom" Text="Колесо — масштаб    •    Перетаскивание — панорама" x:Name="Position" Foreground="#B8CADA" Margin="14,8" FontSize="12" TextWrapping="Wrap"/>
@@ -106,6 +107,8 @@
         <Button x:Name="CancelPreview" Click="Discard" Content="Отменить просмотр" Visibility="Collapsed"/>
         <Separator Margin="0,16"/>
         <TextBlock Style="{StaticResource H}" Text="Показатели"/>
+        <TextBlock x:Name="CutLength" Margin="0,9,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource Teal}"
+                   ToolTip="Сумма длин на слоях резки. Дубликаты и наложения учитываются до очистки."/>
         <TextBlock x:Name="Stats" Margin="0,9,0,0" Style="{StaticResource Muted}" LineHeight="21"/>
         <Separator Margin="0,16"/>
         <TextBlock Text="Журнал изменений" Style="{StaticResource H}"/>

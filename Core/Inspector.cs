@@ -220,8 +220,11 @@ public static class Inspector
         {
             (area, holes, nesting) = Areas(cuts, seg, ends, mm, ct);
         }
+        double? cutLength = cuts.Length == 0 || issues.Any(i => i.Code == "STR-001")
+            ? null
+            : lengths.Where(pair => profile.Of(pair.Key) == Role.Cut).Sum(pair => pair.Value);
         return new(issues.OrderByDescending(i => i.Fix != ActionKind.None).ThenBy(i => i.Level).ThenBy(i => i.Code, StringComparer.Ordinal).ToArray(),
-            new(state.Entities.Length, total, groups.Length, free.Count, crossings, bounds, scale == null ? null : lengths, area, holes, nesting));
+            new(state.Entities.Length, total, groups.Length, free.Count, crossings, bounds, scale == null ? null : lengths, cutLength, area, holes, nesting));
     }
 
     static Level Severity(Segment s) => s.Role == Role.Cut ? Level.Error : Level.Warning;

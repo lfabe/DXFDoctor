@@ -26,6 +26,8 @@ public partial class MainWindow : Window
         Commands.Visibility = SaveTools.Visibility = Visibility.Collapsed;
         View.Coordinates += s => Position.Text = s;
         View.Pick += SelectEntity;
+        PreviewKeyDown += UpdateShift;
+        PreviewKeyUp += UpdateShift;
         Activated += async (_, _) =>
         {
             if (review == null || stale || cancel != null)
@@ -131,9 +133,8 @@ public partial class MainWindow : Window
             stale = false;
             Fix.IsEnabled = true;
             View.Hidden.Clear();
-            View.Measuring = false;
-            View.StartMeasure = View.EndMeasure = null;
-            View.Cursor = Cursors.Arrow;
+            View.SetMeasuring(false);
+            Magnet.Visibility = Visibility.Collapsed;
             Position.Text = "Колесо — масштаб    •    Перетаскивание — панорама";
             Ruler.Content = "Линейка";
             Filter.SelectedIndex = 0;
@@ -258,6 +259,9 @@ public partial class MainWindow : Window
     {
         var b = review!.Initial.Check.Metrics;
         var a = revision.Check.Metrics;
+        CutLength.Text = a.CutLengthMm is double length
+            ? $"Длина резки   {length:0.###} мм" + (revision.Check.Incomplete ? " (частично)" : "")
+            : "Длина резки   —";
         static string Delta(int b, int a) => a == b ? $"{a}" : $"{b} → {a}";
         Stats.Text = $"Объекты   {Delta(b.Objects, a.Objects)}\nКомпоненты   {Delta(b.Components, a.Components)}" +
             $"\nСвободные концы   {Delta(b.FreeEnds, a.FreeEnds)}\nПересечения   {Delta(b.Intersections, a.Intersections)}" +
@@ -403,12 +407,20 @@ public partial class MainWindow : Window
     void ZoomOut(object sender, RoutedEventArgs e) => View.Zoom(1 / 1.4);
     void Measure(object sender, RoutedEventArgs e)
     {
-        View.Measuring = !View.Measuring;
-        View.StartMeasure = View.EndMeasure = null;
+        View.SetMeasuring(!View.Measuring);
         Ruler.Content = View.Measuring ? "Завершить" : "Линейка";
-        View.Cursor = View.Measuring ? Cursors.Cross : Cursors.Arrow;
-        Position.Text = View.Measuring ? "Укажите две точки для измерения" : "";
-        View.InvalidateVisual();
+        Magnet.Visibility = View.Measuring ? Visibility.Visible : Visibility.Collapsed;
+        if (View.Measuring) View.Focus();
+    }
+    void UpdateShift(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.LeftShift or Key.RightShift) View.RefreshPointer();
+    }
+    void ToggleMagnet(object sender, RoutedEventArgs e)
+    {
+        View.ToggleSnap();
+        Magnet.Content = View.SnapEnabled ? "Магнит ✓" : "Магнит выкл.";
+        View.Focus();
     }
     void ToggleCompare(object sender, RoutedEventArgs e)
     {

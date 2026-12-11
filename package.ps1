@@ -17,8 +17,12 @@ foreach ($framework in $config.runtimeOptions.includedFrameworks) {
     }
 }
 Get-Content -LiteralPath README.md | Where-Object { $_ -notlike '![[]*' } | Set-Content -LiteralPath "$target/README.txt" -Encoding utf8
-$archive = Join-Path $PSScriptRoot 'dist/DXFDoctor-0.1.0-win-x64.zip'
+$version = [Reflection.AssemblyName]::GetAssemblyName("$target/DXFDoctor.dll").Version.ToString(3)
+$archive = Join-Path $PSScriptRoot "dist/DXFDoctor-$version-win-x64.zip"
 $files = Get-ChildItem -LiteralPath $target -Recurse -File
 if ($files.Extension -contains '.pdb') { throw 'Unexpected debug symbols in dist/DXFDoctor. Use a clean publish folder.' }
 Compress-Archive -LiteralPath $target -DestinationPath $archive -Force
-Get-FileHash -LiteralPath $archive
+$hash = Get-FileHash -LiteralPath $archive -Algorithm SHA256
+"$($hash.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($archive))" |
+    Set-Content -LiteralPath "$PSScriptRoot/dist/SHA256SUMS.txt" -Encoding ascii
+$hash

@@ -174,7 +174,7 @@ public static class Reports
         var doc = review.Document;
         return JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Engine = "DXF Doctor 0.1.0",
+            Engine = $"DXF Doctor {typeof(Reports).Assembly.GetName().Version!.ToString(3)}",
             Schema = 1,
             Scope = "ENTITIES XY · LINE ARC CIRCLE LWPOLYLINE POLYLINE 2D · Construction исключён из геометрической проверки",
             NumericEpsilonDrawingUnits = Edge.Eps,
