@@ -107,14 +107,30 @@ public partial class MainWindow : Window
     }
     async void OpenFile(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Filter = "Чертёж DXF|*.dxf" };
+        var dialog = new OpenFileDialog { Filter = "Чертёж DXF|*.dxf", Multiselect = true };
         if (dialog.ShowDialog(this) == true)
-            await LoadDrawing(dialog.FileName);
+            await OpenPaths(dialog.FileNames);
+    }
+    void ShowBatch(object sender, RoutedEventArgs e) => OpenBatch([]);
+    void OpenFolder(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFolderDialog { Title = "Папка с DXF" };
+        if (picker.ShowDialog(this) == true) OpenBatch([picker.FolderName]);
+    }
+    void OpenBatch(string[] paths)
+    {
+        if (cancel != null) return;
+        new BatchWindow(DefaultProfile(), paths) { Owner = this }.ShowDialog();
+    }
+    internal async Task OpenPaths(string[] paths)
+    {
+        if (paths.Length == 1 && !Directory.Exists(paths[0])) await LoadDrawing(paths[0]);
+        else OpenBatch(paths);
     }
     async void DropFile(object sender, DragEventArgs e)
     {
-        if (cancel == null && e.Data.GetData(DataFormats.FileDrop) is string[] { Length: 1 } paths)
-            await LoadDrawing(paths[0]);
+        if (cancel == null && e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths)
+            await OpenPaths(paths);
     }
     async void Example(object sender, RoutedEventArgs e) => await LoadDrawing(Path.Combine(AppContext.BaseDirectory, "Plate.dxf"), true);
     internal async Task LoadDrawing(string path, bool sample = false)

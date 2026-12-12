@@ -14,6 +14,7 @@
       <TextBlock Text="DXF Doctor" FontWeight="Bold" FontSize="20" Margin="10,0,0,1" VerticalAlignment="Center"/>
      </StackPanel>
      <Button Content="_Открыть" Click="OpenFile" ToolTip="Ctrl+O"/>
+     <Button Content="Пакет" Click="ShowBatch" ToolTip="Проверить несколько файлов или папку DXF"/>
      <StackPanel x:Name="Commands" Orientation="Horizontal">
       <Button Content="_Проверить" Click="Recheck" ToolTip="F5"/>
       <Button Content="Профиль" Click="Configure" ToolTip="Единицы, роли слоёв и допуски"/>
@@ -175,9 +176,10 @@
       <StackPanel VerticalAlignment="Center">
        <TextBlock Text="ЛАЗЕРНАЯ РЕЗКА" Foreground="#56DFCE" FontSize="13" FontWeight="SemiBold"/>
        <TextBlock Text="Проверка DXF&#10;перед резкой" FontSize="49" Foreground="White" FontWeight="SemiBold" LineHeight="56" Margin="0,15,0,20"/>
-       <TextBlock Text="Перетащите чертёж в окно или выберите файл. Исходник останется без изменений." MaxWidth="395" HorizontalAlignment="Left" TextWrapping="Wrap" FontSize="17" LineHeight="26" Foreground="#B9CADA"/>
+       <TextBlock Text="Перетащите в окно файлы DXF или папку. Исходные чертежи останутся без изменений." MaxWidth="395" HorizontalAlignment="Left" TextWrapping="Wrap" FontSize="17" LineHeight="26" Foreground="#B9CADA"/>
        <WrapPanel Margin="0,30,0,24">
         <Button Click="OpenFile" Content="Открыть DXF" Padding="22,13" Background="#58E3CE" Margin="0,0,10,6"/>
+        <Button Click="OpenFolder" Content="Проверить папку" Padding="18,13" Background="#263C50" Foreground="White" Margin="0,0,10,6"/>
         <Button Click="Example" Content="Открыть пример" Padding="20,13" Background="#263C50" Foreground="White" Margin="0,0,0,6"/>
        </WrapPanel>
        <TextBlock Text="Локальная обработка   •   Без подключения к сети" Foreground="#91A9BE" FontSize="13"/>

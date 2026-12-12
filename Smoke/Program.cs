@@ -41,6 +41,7 @@ class Program
                     !decoder.Frames.Select(frame => frame.PixelWidth).Order().SequenceEqual(new[] { 16, 20, 24, 32, 40, 48, 64, 96, 128, 256 }))
                     throw new Exception("Missing window icon sizes");
                 Capture("welcome");
+                await BatchScenario.Run(w);
                 var single = Path.Combine(dir.FullName, "single-layer.dxf");
                 File.WriteAllText(single, ("0 SECTION 2 HEADER 9 $ACADVER 1 AC1027 9 $INSUNITS 70 4 0 ENDSEC " +
                     "0 SECTION 2 ENTITIES 0 CIRCLE 8 0 10 0 20 0 40 10 0 ENDSEC 0 EOF").Replace(' ', '\n'));

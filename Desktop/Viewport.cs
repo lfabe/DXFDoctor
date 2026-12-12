@@ -103,10 +103,26 @@ public sealed partial class Viewport : FrameworkElement
         else
             InvalidateVisual();
     }
-    void Frame(Box b)
+    internal void Thumbnail(BatchItem? item)
+    {
+        Dimensions = false;
+        Objects = item?.Review?.Current.State.Entities ?? [];
+        Profile = item?.Review?.Profile;
+        ShapeMetrics = item?.Check?.Metrics;
+        if (ShapeMetrics?.Bounds is Box b)
+            Frame(b, 10, 8);
+        else
+            InvalidateVisual();
+    }
+    void Frame(Box b, double horizontalMargin = 134, double verticalMargin = 152)
     {
         center = b.Center;
-        zoom = Clamp(Min(Max(1, ActualWidth - 134) / Max(b.Width, 0.001), Max(1, ActualHeight - 152) / Max(b.Height, 0.001)), 1e-7, 1e8);
+        if (!Dimensions)
+        {
+            horizontalMargin = Min(horizontalMargin, 36);
+            verticalMargin = Min(verticalMargin, 36);
+        }
+        zoom = Clamp(Min(Max(1, ActualWidth - horizontalMargin) / Max(b.Width, 0.001), Max(1, ActualHeight - verticalMargin) / Max(b.Height, 0.001)), 1e-7, 1e8);
         RefreshPointer();
         InvalidateVisual();
     }

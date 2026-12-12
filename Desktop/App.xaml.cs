@@ -8,8 +8,8 @@ public partial class App : Application
     {
         base.OnStartup(e);
         var window = new MainWindow();
-        if (e.Args.Length == 1 && Path.GetExtension(e.Args[0]).Equals(".dxf", StringComparison.OrdinalIgnoreCase))
-            window.Loaded += async (_, _) => await window.LoadDrawing(e.Args[0]);
+        if (e.Args.Length > 0 && e.Args.All(p => Directory.Exists(p) || Path.GetExtension(p).Equals(".dxf", StringComparison.OrdinalIgnoreCase)))
+            window.ContentRendered += async (_, _) => await window.OpenPaths(e.Args);
         window.Show();
     }
 }
