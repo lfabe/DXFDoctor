@@ -55,6 +55,7 @@
     <WrapPanel VerticalAlignment="Center">
      <Button x:Name="ConfirmButton" Style="{StaticResource Primary}" Content="Слой «0» — резка" Click="ConfirmRoles" ToolTip="Подтвердить роль единственного слоя «0» для отмеченных файлов"/>
      <Button Content="Профиль…" Click="Configure" ToolTip="Назначить единицы, роли и пороги отмеченным файлам с одинаковыми слоями"/>
+     <Button Content="DFM…" Click="ConfigureDfm" ToolTip="Проверить технологичность отмеченных деталей"/>
      <TextBlock Text="Материал" Margin="14,0,6,0" VerticalAlignment="Center"/>
      <ComboBox Name="Materials" Width="158" VerticalAlignment="Center"/>
      <TextBlock Text="Толщина, мм" Margin="10,0,6,0" VerticalAlignment="Center"/>
@@ -85,6 +86,7 @@
       <Button Content="Снять" Click="ClearRows"/>
       <Button Name="MatchButton" Content="Сходные" Click="SelectMatches" ToolTip="Отметить только одинаковые и зеркальные детали"/>
       <Button Content="С ошибками" Click="SelectProblems"/>
+      <Button Name="DfmProblems" Click="SelectDfm" Visibility="Collapsed" ToolTip="Отметить файлы с замечаниями DFM"/>
       <Button Name="CleanButton" Content="Очистка" Click="Clean" Margin="14,2,2,2" ToolTip="Предпросмотр точных дубликатов и наложений"/>
       <Button Name="ReturnsButton" Content="Возвраты" Click="Trim" ToolTip="Предпросмотр удаления возвратов"/>
       <Button Name="UndoButton" Content="Отменить" Click="Undo" ToolTip="Отменить последнее пакетное исправление"/>
@@ -120,6 +122,7 @@
           </StackPanel>
          </DataTemplate></DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
+        <DataGridTextColumn x:Name="DfmColumn" Header="DFM" Binding="{Binding DfmStatus}" ElementStyle="{StaticResource CellText}" Width="118" Visibility="Collapsed"/>
         <DataGridTemplateColumn Header="Проверка" Width="130" SortMemberPath="StatusText">
          <DataGridTemplateColumn.CellTemplate><DataTemplate>
           <StackPanel VerticalAlignment="Center" Margin="5,0">
@@ -128,6 +131,7 @@
              <Setter Property="Foreground" Value="#A84A20"/>
              <Style.Triggers><DataTrigger Binding="{Binding Check.Blocking}" Value="False"><Setter Property="Foreground" Value="#007268"/></DataTrigger>
               <DataTrigger Binding="{Binding Check.Incomplete}" Value="True"><Setter Property="Foreground" Value="#A84A20"/></DataTrigger>
+              <DataTrigger Binding="{Binding Check.Status}" Value="Warnings"><Setter Property="Foreground" Value="#A84A20"/></DataTrigger>
              </Style.Triggers>
             </Style></TextBlock.Style>
            </TextBlock>
@@ -171,7 +175,7 @@
        </ListBox>
        <ListBox Name="Problems" BorderThickness="0" SelectionChanged="Locate" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
         <ListBox.ItemTemplate><DataTemplate>
-         <TextBlock TextWrapping="Wrap" Margin="0,4" FontSize="13"><Run Text="{Binding Code, Mode=OneWay}" FontWeight="SemiBold"/>  <Run Text="{Binding Text, Mode=OneWay}"/></TextBlock>
+         <TextBlock TextWrapping="Wrap" Margin="0,4" FontSize="13"><Run Text="{Binding Code, Mode=OneWay}" FontWeight="SemiBold"/>  <Run Text="{Binding Text, Mode=OneWay}"/>  <Run Text="{Binding DfmMeasurement, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
         </DataTemplate></ListBox.ItemTemplate>
        </ListBox>
       </StackPanel>

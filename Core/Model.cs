@@ -21,11 +21,13 @@ public record Profile(Dictionary<string, Role> Layers, double? UnitMm = null, do
     bool Clean = true, bool Join = true, bool Draft = true, double ReturnLimit = 0.5)
 {
     public string Name => "Лазерная резка";
-    public int Version => 1;
+    public int Version => 2;
+    public DfmProfile? Dfm { get; init; }
     public Role Of(string layer) => Layers.GetValueOrDefault(layer);
     public double? Scale(Document doc) => UnitMm ?? doc.UnitMm;
     public void Validate()
     {
+        Dfm?.Validate();
         if (new[] { Near, Gap, Short, Budget, ReturnLimit }.Any(v => !double.IsFinite(v) || v < 0 || v > 1000)
             || UnitMm is not (null or 1 or 25.4 or 10 or 1000)
             || Layers == null || Layers.Values.Any(r => !Enum.IsDefined(r)))
@@ -37,18 +39,38 @@ public record Issue(string Code, Level Level, string Text, P? At = null, int[]? 
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SpanMeasurement? OverlapSpan { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? AngleDegrees { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? MinAngleDegrees { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsDfm => Code.StartsWith("DFM-", StringComparison.Ordinal);
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Measurement => AngleDegrees != null ? $"{AngleDegrees:0.####}° < {MinAngleDegrees:0.####}°" :
+        ValueMm is double v && LimitMm is double limit ? $"{v:0.######} {(Code == "DFM-006" ? ">" : "<")} {limit:0.######} мм" : "";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DfmMeasurement => IsDfm ? Measurement : "";
     public string Symbol => Level switch { Level.Error => "×", Level.Warning => "!", _ => "?" };
 }
 public record Contour(int[] Objects, int Depth, double AreaMm2)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public Edge[] Path { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int[] PathIds { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool MaterialLeft { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int Parent { get; init; } = -1;
 }
 public record Metrics(int Objects, int Segments, int Components, int FreeEnds, int Intersections,
     Box? Bounds, Dictionary<string, double>? LengthMm, double? CutLengthMm, double? CutAreaMm2, int? Holes, Contour[]? Nesting,
     Box? CutBounds, double? EngravingLengthMm);
 public record Result(Issue[] Issues, Metrics Metrics)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DfmStatus => Issues.Any(i => i.Code == "DFM-000") ? "Неполная" :
+        Issues.Count(i => i.IsDfm) is > 0 and var n ? $"Внимание · {n}" : "Пройдено";
     public bool Incomplete => Issues.Any(i => i.Level == Level.Incomplete);
     public bool Blocking => Issues.Any(i => i.Level == Level.Error);
     public Status Status => Incomplete ? Status.Incomplete : Blocking ? Status.Failed

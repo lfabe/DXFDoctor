@@ -12,14 +12,16 @@ class Program
     [STAThread]
     static int Main()
     {
+        AppContext.SetSwitch("Switch.System.Windows.Media.ShouldRenderEvenWhenNoDisplayDevicesAreAvailable", true);
         var app = new App();
         app.InitializeComponent();
         var w = new MainWindow { Width = 1220, Height = 760, ShowActivated = false };
         var dir = Directory.CreateDirectory("artifacts");
-        void Capture(string name)
+        void Capture(string name, Window? window = null)
         {
-            w.UpdateLayout();
-            var panel = (FrameworkElement)w.Content;
+            window ??= w;
+            window.UpdateLayout();
+            var panel = (FrameworkElement)window.Content;
             var img = new RenderTargetBitmap((int)panel.ActualWidth, (int)panel.ActualHeight, 96, 96, PixelFormats.Pbgra32);
             img.Render(panel);
             using var file = File.Create(Path.Combine(dir.FullName, name + ".png"));
@@ -124,6 +126,36 @@ class Program
                 if (w.Issues.Items.Count != 0)
                     throw new Exception("Unresolved issues");
                 Capture("final");
+                var rules = DfmProfile.Example with { Name = "Учебный профиль", Hole = 16 };
+                var testPath = Path.Combine(dir.FullName, $"test-profiles-{Guid.NewGuid():N}.json");
+                var profiles = new DfmLibrary(testPath);
+                var settings = new DfmWindow(rules, profiles)
+                    { Owner = w, ShowActivated = false };
+                settings.Show();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                if (settings.Read() != rules) throw new Exception("Profile editor changed values");
+                Click(settings.SavePreset);
+                if (profiles.Load().Single() != rules || !settings.RemovePreset.IsEnabled)
+                    throw new Exception("Profile was not saved");
+                Capture("dfm-settings", settings);
+                settings.Close();
+                var reopened = new DfmWindow(null, profiles) { Owner = w, ShowActivated = false };
+                reopened.Show();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                reopened.Presets.SelectedIndex = 0;
+                if (reopened.Read() != rules) throw new Exception("Profile was not restored");
+                reopened.Close();
+                File.Delete(testPath);
+                await w.ApplyDfm(rules);
+                w.Filter.SelectedIndex = 5;
+                w.Issues.SelectedIndex = 0;
+                if (w.Issues.SelectedItem is not Issue { Code: "DFM-001" } || w.MaterialList.IsEnabled ||
+                    !w.ExportButton.IsEnabled || !w.Undo.IsEnabled || !w.Detail.Text.Contains("16 мм"))
+                    throw new Exception("DFM profile did not apply to the repaired plate");
+                Capture("dfm");
+                await w.ApplyDfm(null);
+                if (w.Issues.Items.Count != 0 || !w.MaterialList.IsEnabled || !w.Undo.IsEnabled)
+                    throw new Exception("DFM disabled incorrectly");
                 if (!w.Mass.Text.Contains($"{.344:0.###} кг") || !w.FillButton.IsEnabled)
                     throw new Exception("Invalid mass or missing material fill");
                 Click(w.FillButton);

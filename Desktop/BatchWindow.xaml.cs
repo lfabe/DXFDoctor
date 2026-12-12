@@ -130,6 +130,10 @@ public partial class BatchWindow : Window
         InputTools.IsEnabled = !planning;
         Table.Columns[0].Visibility = planning ? Visibility.Collapsed : Visibility.Visible;
         ExportColumn.Visibility = rows.Any(i => i.Output.Length != 0) ? Visibility.Visible : Visibility.Collapsed;
+        DfmColumn.Visibility = DfmProblems.Visibility = rows.Any(i => i.Review?.Profile.Dfm != null)
+            ? Visibility.Visible : Visibility.Collapsed;
+        DfmProblems.Content = $"DFM ({rows.Count(HasDfmIssues)})";
+        DfmProblems.IsEnabled = rows.Any(HasDfmIssues);
         var visible = preview?.Select(p => p.Item).ToArray() ?? rows;
         Empty.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Table.ItemsSource = null;
@@ -165,7 +169,9 @@ public partial class BatchWindow : Window
         MatchButton.IsEnabled = matches > 0;
         int problems = rows.Count(i => i.Check is not { Incomplete: false, Blocking: false });
         Legend.Text = preview != null ? "В таблице и итогах — исходное состояние. Справа — результат для выбранного файла." :
-            $"Требуют проверки — {problems}.  Одинаковая метка — совпадение. А и Б — зеркальные варианты. Каждый файл учтён отдельно." +
+            $"С ошибками или неполной диагностикой — {problems}.  " +
+            (DfmColumn.Visibility == Visibility.Visible ? $"С замечаниями DFM — {rows.Count(HasDfmIssues)}.  " : "") +
+            "Одинаковая метка — совпадение. А и Б — зеркальные варианты. Каждый файл учтён отдельно." +
             (pending > 0 ? "  До подтверждения слоя «0» расчёт предварительный." : "");
     }
 
@@ -195,8 +201,37 @@ public partial class BatchWindow : Window
         foreach (var row in Marked) row.ConfirmCut();
         Refresh("Для отмеченных чертежей с единственным слоем «0» подтверждена резка.");
     }
+    static bool HasDfmIssues(BatchItem item) => item.Check?.Issues.Any(i => i.IsDfm) == true;
+    void SelectDfm(object sender, RoutedEventArgs e) => SelectRows(HasDfmIssues);
+    async void ConfigureDfm(object sender, RoutedEventArgs e)
+    {
+        var items = Marked.Where(i => i.Review != null).ToArray();
+        if (items.Length == 0) { Message.Text = "Отметьте чертежи для проверки DFM."; return; }
+        var dialog = new DfmWindow(items[0].Review!.Profile.Dfm) { Owner = this, Title = $"Технологичность · файлов {items.Length}" };
+        if (dialog.ShowDialog() == true) await ApplyDfm(dialog.Choice);
+    }
+    internal Task ApplyDfm(DfmProfile? profile) => Run("Проверка технологичности", async (ct, progress) =>
+    {
+        var items = Marked.Where(i => i.Review != null).ToArray();
+        var updated = await Task.Run(() => items.Select(i =>
+        {
+            ct.ThrowIfCancellationRequested();
+            progress.Report(i.Name);
+            Dxf.VerifySource(i.Review!.Document);
+            return i.Review.WithDfm(profile, ct);
+        }).ToArray(), ct);
+        ct.ThrowIfCancellationRequested();
+        for (int j = 0; j < items.Length; j++) items[j].SetDfm(updated[j]);
+        return profile == null ? $"DFM отключена для {items.Length} файлов. Материалы сохранены." :
+            $"DFM · {profile.Name}    Файлов с замечаниями — {items.Count(HasDfmIssues)} из {items.Length}.";
+    });
     void SetMaterial(object sender, RoutedEventArgs e)
     {
+        if (Marked.Any(i => i.Review?.Profile.Dfm?.Stock != null))
+        {
+            Message.Text = "Материал части выбранных файлов задан в DFM. Измените профиль или снимите отметки с этих файлов.";
+            return;
+        }
         Sheet? sheet = null;
         if (Materials.SelectedIndex > 0)
         {
@@ -234,7 +269,7 @@ public partial class BatchWindow : Window
                 progress.Report(i.Name);
                 var doc = i.Review!.Document;
                 Dxf.VerifySource(doc);
-                return new Review(doc, profile, ct);
+                return new Review(doc, profile with { Dfm = i.Review.Profile.Dfm }, ct);
             }).ToArray(), ct);
             for (int j = 0; j < items.Length; j++) items[j].SetProfile(updated[j]);
             history.Clear();
@@ -266,7 +301,7 @@ public partial class BatchWindow : Window
     void Fit(object sender, RoutedEventArgs e) => View.Fit();
     void Locate(object sender, SelectionChangedEventArgs e)
     {
-        if (Problems.SelectedItem is Issue { At: not null } issue && issue.Code.StartsWith("GEO-")) View.Locate(issue);
+        if (Problems.SelectedItem is Issue { At: not null } issue && (issue.Code.StartsWith("GEO-") || issue.IsDfm)) View.Locate(issue);
     }
     void LocateChange(object sender, SelectionChangedEventArgs e)
     {
@@ -315,6 +350,7 @@ public partial class BatchWindow : Window
         DetailNotes.Text = item == null ? "" :
             (item.Pending ? "Предварительно · весь слой «0» учтён как резка.\n" : "") +
             RelatedParts(item) +
+            (r?.Profile.Dfm is { } dfm ? $"DFM · {dfm.Name} · {rev!.Check.DfmStatus}\n" : "") +
             (r?.Sheet == null ? "" : item.MaterialText + "\n") +
             (r == null ? "" : r.Current.Check.Incomplete ? "Для настройки отметьте строку и нажмите «Профиль…».\n" :
                 r.Current.Check.Issues.Length == 0 ? "Замечаний нет\n" : "Выберите замечание для приближения\n") +

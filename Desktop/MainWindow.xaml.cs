@@ -71,7 +71,7 @@ public partial class MainWindow : Window
     }
     bool Confirm(string text) => MessageBox.Show(this, text, "DXF Doctor", MessageBoxButton.YesNo,
         MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
-    bool Leave() => review == null || !review.CanUndo || review.Current == saved ||
+    bool Leave() => review == null || !review.CanUndo || review.Current.State == saved?.State ||
         Confirm("В сеансе есть неэкспортированные изменения. Закрыть чертёж и потерять их?");
     void Alert(string message) => MessageBox.Show(this, message, "DXF Doctor", MessageBoxButton.OK, MessageBoxImage.Information);
     async Task Run(string name, Func<CancellationToken, Task> work)
@@ -100,6 +100,7 @@ public partial class MainWindow : Window
             return p with
             {
                 Layers = new(),
+                Dfm = null,
                 UnitMm = null
             };
         }
@@ -215,12 +216,41 @@ public partial class MainWindow : Window
                 File.WriteAllBytes(Settings, JsonSerializer.SerializeToUtf8Bytes(profile with
                 {
                     Layers = new(),
+                    Dfm = null,
                     UnitMm = null
                 }, Reports.Json));
             }
             catch (IOException) { Alert("Профиль действует только в этом сеансе. Не удалось записать настройки."); }
         });
     }
+    async void ConfigureDfm(object sender, RoutedEventArgs e)
+    {
+        if (review == null || preview != null || stale) return;
+        var dialog = new DfmWindow(review.Profile.Dfm) { Owner = this };
+        if (dialog.ShowDialog() == true && !stale) await ApplyDfm(dialog.Choice);
+    }
+    internal Task ApplyDfm(DfmProfile? profile) => Run("Проверка технологичности…", async ct =>
+    {
+        var current = review!;
+        var next = await Task.Run(() =>
+        {
+            Dxf.VerifySource(current.Document);
+            return current.WithDfm(profile, ct);
+        }, ct);
+        ct.ThrowIfCancellationRequested();
+        review = next;
+        if (profile?.Stock is Sheet stock)
+        {
+            if (!MaterialList.Items.Contains(stock.Material))
+                MaterialList.ItemsSource = MaterialList.Items.Cast<string>().Append(stock.Material).ToArray();
+            MaterialList.SelectedItem = stock.Material;
+            DensityInput.Text = stock.DensityKgM3.ToString("0.###############");
+            ThicknessInput.Text = stock.ThicknessMm.ToString("0.###############");
+        }
+        Filter.SelectedIndex = 0;
+        Refresh();
+        View.Fit();
+    });
     async void Recheck(object sender, RoutedEventArgs e)
     {
         if (review == null || preview != null)
@@ -361,7 +391,12 @@ public partial class MainWindow : Window
             double.TryParse(input.Text.Trim().Replace(',', '.'), System.Globalization.NumberStyles.AllowDecimalPoint,
                 System.Globalization.CultureInfo.InvariantCulture, out double value) ? value : 0;
         var sheet = new Sheet(MaterialList.SelectedItem as string ?? "", Number(DensityInput), Number(ThicknessInput));
-        review.Sheet = MaterialList.SelectedIndex > 0 && sheet.IsValid ? sheet : null;
+        var dfm = review.Profile.Dfm;
+        review.Sheet = dfm?.Stock ?? (MaterialList.SelectedIndex > 0 && sheet.IsValid ? sheet : null);
+        MaterialList.IsEnabled = ThicknessInput.IsEnabled = dfm?.Stock == null;
+        DensityInput.IsEnabled = MaterialList.IsEnabled && MaterialList.SelectedIndex > 0;
+        DfmHint.Visibility = dfm == null ? Visibility.Collapsed : Visibility.Visible;
+        DfmHint.Text = $"DFM · {dfm?.Name}\n{revision.Check.DfmStatus}";
         var data = ProductionStats.Calculate(revision.Check, View.ScaleMm, review.Sheet);
         var metrics = revision.Check.Metrics;
         static string Unit(double? n, string unit) => n is double value ? $"{value:0.###} {unit}" : "—";
@@ -383,7 +418,8 @@ public partial class MainWindow : Window
             : metrics.CutAreaMm2 == null
             ? "Площадь и масса недоступны. Проверьте роли, единицы и замкнутость контуров."
             : "Заготовка по габаритам резки. Одна врезка на контур.";
-        SheetHint.Text = MaterialList.SelectedIndex == 0 ? "Для массы выберите материал и задайте толщину."
+        SheetHint.Text = dfm?.Stock != null ? "Материал и толщина заданы в профиле DFM."
+            : MaterialList.SelectedIndex == 0 ? "Для массы выберите материал и задайте толщину."
             : review.Sheet == null ? "Укажите толщину до 10 000 мм и плотность до 100 000 кг/м³. Оба значения должны быть больше нуля."
             : "Уточните плотность для вашей марки.";
     }
@@ -403,6 +439,7 @@ public partial class MainWindow : Window
             2 => i.Level == Level.Warning,
             3 => i.Level == Level.Incomplete,
             4 => i.Fix != ActionKind.None,
+            5 => i.IsDfm,
             _ => true
         }).ToArray();
         Issues.ItemsSource = items;
@@ -462,6 +499,11 @@ public partial class MainWindow : Window
             (trim ? $"\nУкоротить #{repair.Ids![0]} до угла и удалить обратный отрезок #{repair.Ids[1]}.\n" : "") +
             (repair.Fix == ActionKind.None ? "\n" + (NeedsSetup(issue) ? "Нажмите «Настроить профиль» в панели диагностики." : "Требуется ручная проверка.") :
                 pendingCut ? "\nДля исправления подтвердите роль слоя." : "");
+        if (issue.IsDfm)
+            Detail.Text = $"DFM · {review!.Profile.Dfm?.Name}\n{issue.Measurement}\n" +
+                (issue.At == null ? "" : $"X / Y   {issue.At}\n") +
+                (issue.Ids == null ? "" : "Объекты   #" + string.Join(", #", issue.Ids) + "\n") +
+                "\nПроверьте чертёж и пороги в меню DFM.";
         Fix.Content = trim ? "Предпросмотр возврата" : "Предпросмотр";
         Fix.Visibility = pendingCut || repair.Fix == ActionKind.None ? Visibility.Collapsed : Visibility.Visible;
         if (NeedsSetup(issue))

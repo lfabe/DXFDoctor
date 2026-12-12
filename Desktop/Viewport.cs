@@ -148,6 +148,11 @@ public sealed partial class Viewport : FrameworkElement
                 p = (overlap.From + overlap.To) * .5;
                 r = overlap.Length * 1.5;
             }
+            else if (issue.IsDfm && issue.Target is P end)
+            {
+                r = Max((end - p).Len() * 1.2, 1e-5);
+                p = (end + p) * .5;
+            }
             else if (issue.Target is P t)
                 r = Max((t - p).Len() * 2, 1e-5);
             else if (issue.Code == "GEO-004" && issue.ValueMm is double length)
@@ -159,7 +164,7 @@ public sealed partial class Viewport : FrameworkElement
                     foreach (var e in o.Edges)
                         area = area.Union(e.Bounds());
                 r = Max(0.01, Max(area.Width, area.Height) * .65);
-                if (issue.Code is "GEO-003" or "GEO-006" or "GEO-007" or "GEO-008" or "GEO-010" or "GEO-015")
+                if (issue.Code is "GEO-003" or "GEO-006" or "GEO-007" or "GEO-008" or "GEO-010" or "GEO-015" or "DFM-005")
                     r = Min(r, 2.5 / (ScaleMm ?? 1));
             }
             Frame(Box.Of(p + new P(r, r)).Add(p - new P(r, r)));

@@ -17,7 +17,8 @@ public sealed class BatchItem
     public string Output { get; internal set; } = "";
     public Revision? Saved { get; internal set; }
     public Result? Check => Review?.Current.Check;
-    public bool Changed => Review is { CanUndo: true } && Review.Current != Saved;
+    public bool Changed => Review is { CanUndo: true } && Review.Current.State != Saved?.State;
+    public string DfmStatus => Review?.Profile.Dfm == null ? "—" : Check!.DfmStatus;
     public bool Ready => !Pending && Check is { Incomplete: false, Blocking: false };
     public ProductionStats? Stats => Review is { } r ? ProductionStats.Calculate(r.Current.Check, r.Profile.Scale(r.Document), r.Sheet) : null;
     public double? Length => Check is { Incomplete: false } check ? check.Metrics.CutLengthMm : null;
@@ -44,6 +45,13 @@ public sealed class BatchItem
         Error = error;
     }
     public void ConfirmCut() => Pending = false;
+    public void SetDfm(Review next)
+    {
+        if (next.Document != Review?.Document || next.Current.State != Review.Current.State)
+            throw new InvalidOperationException("Документ изменился.");
+        Review = next;
+        Output = "";
+    }
     public void ClearMatch() => Match = "";
     public void Undo()
     {
@@ -53,7 +61,7 @@ public sealed class BatchItem
     public void SetProfile(Review next)
     {
         if (next.Document != Review?.Document) throw new ArgumentException("Другой исходник.");
-        next.Sheet = Review.Sheet;
+        next.Sheet = next.Profile.Dfm?.Stock ?? Review.Sheet;
         Review = next;
         Pending = false;
         Saved = null;

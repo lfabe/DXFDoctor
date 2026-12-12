@@ -64,6 +64,15 @@ static class BatchScenario
             if (!window.ApplyButton.IsEnabled || window.Table.Items.Count != 1) throw new Exception("Missing cleanup preview");
             await window.Accept();
             if (items.Any(i => !i.Ready)) throw new Exception("Batch repair failed");
+            Click(window.MatchButton);
+            await window.ApplyDfm(DfmProfile.Example with { Hole = 21 });
+            if (items.Count(i => i.Review?.Profile.Dfm != null) != 3 || !window.UndoButton.IsEnabled)
+                throw new Exception("DFM should apply only to selected files and preserve undo");
+            Click(window.AllRows);
+            Click(window.DfmProblems);
+            if (items.Count(i => i.Included) != 3 || items.Where(i => i.Included).Any(i => !i.Ready))
+                throw new Exception("Unexpected DFM selection");
+            Click(window.AllRows);
             var output = Path.Combine(source.FullName,"out");
             await window.ExportTo(output);
             if (Directory.GetFiles(output,"*.dxf").Length != 7 || items.Any(i => i.Changed))

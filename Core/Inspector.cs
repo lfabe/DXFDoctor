@@ -274,8 +274,9 @@ public static class Inspector
         double? cutLength = cuts.Length == 0 || !unitsKnown
             ? null
             : lengths.Where(pair => profile.Of(pair.Key) == Role.Cut).Sum(pair => pair.Value);
-        return new(issues.OrderByDescending(i => i.Fix != ActionKind.None).ThenBy(i => i.Level).ThenBy(i => i.Code, StringComparer.Ordinal).ToArray(),
+        var result = new Result(issues.OrderByDescending(i => i.Fix != ActionKind.None).ThenBy(i => i.Level).ThenBy(i => i.Code, StringComparer.Ordinal).ToArray(),
             new(state.Entities.Length, total, groups.Length, free.Count, crossings, bounds, scale == null ? null : lengths, cutLength, area, holes, nesting, cutBounds, engraving));
+        return Dfm.Check(result, profile.Dfm, scale, ct);
     }
 
     static Level Severity(Segment s) => s.Role == Role.Cut ? Level.Error : Level.Warning;
@@ -299,7 +300,7 @@ public static class Inspector
     }
 
     // A bounding volume hierarchy limits candidate pairs without quantizing curves.
-    static IEnumerable<(int, int)> Pairs(Box[] boxes, double tol, CancellationToken ct)
+    internal static IEnumerable<(int, int)> Pairs(Box[] boxes, double tol, CancellationToken ct)
     {
         if (boxes.Length == 0)
             yield break;
@@ -359,6 +360,7 @@ public static class Inspector
         if (groups.Sum(g => (long)g.Count()) * groups.Length > 5000000)
             return default;
         var nesting = new List<Contour>();
+        var containers = new List<List<int>>();
         double sum = 0;
         int holes = 0;
         foreach (var group in groups)
@@ -368,10 +370,12 @@ public static class Inspector
             P p = seg[start / 2].E.A;
             double twice = 0;
             var path = new List<Edge>();
+            var ids = new List<int>();
             int count = 0;
             do
             {
                 var e = seg[i / 2].E;
+                ids.Add(seg[i / 2].Owner.Id);
                 path.Add(i % 2 == 0 ? e : e with { A = e.B, B = e.A, Sweep = -e.Sweep });
                 twice += (i % 2 == 0 ? 1 : -1) * ((e.A - p).Cross(e.B - p) + e.Radius * e.Radius * (e.Sweep - Sin(e.Sweep)));
                 if (e.Circle)
@@ -381,9 +385,11 @@ public static class Inspector
                 if (++count > seg.Length)
                     return default;
             } while (i != start);
-            int depth = 0;
-            foreach (var other in groups)
+            var enclosing = new List<int>();
+            containers.Add(enclosing);
+            for (int g = 0; g < groups.Length; g++)
             {
+                var other = groups[g];
                 if (other == group)
                     continue;
                 bool inside = false;
@@ -399,15 +405,19 @@ public static class Inspector
                     }
                 }
                 if (inside)
-                    depth++;
+                    enclosing.Add(g);
             }
+            int depth = enclosing.Count;
             bool hole = depth % 2 == 1;
             if (hole)
                 holes++;
             sum += (hole ? -1 : 1) * Abs(twice) / 2;
             nesting.Add(new(group.Select(j => seg[j].Owner.Id).Distinct().ToArray(), depth, Abs(twice) * mm * mm / 2)
-                { Path = path.ToArray() });
+                { Path = path.ToArray(), PathIds = ids.ToArray(), MaterialLeft = (twice > 0) != hole });
         }
+        for (int i = 0; i < nesting.Count; i++)
+            if (containers[i].Count > 0)
+                nesting[i] = nesting[i] with { Parent = containers[i].MaxBy(j => nesting[j].Depth) };
         return (sum * mm * mm, holes, nesting.ToArray());
     }
 }

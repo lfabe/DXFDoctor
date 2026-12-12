@@ -37,6 +37,28 @@ public sealed class Review
             Layers = new(profile.Layers)
         };
         Initial = Current = new(doc.Initial, Inspector.Run(doc, doc.Initial, Profile, ct));
+        Sheet = Profile.Dfm?.Stock;
+    }
+    public Review WithDfm(DfmProfile? profile, CancellationToken ct = default) => new(this, profile, ct);
+    // Preserve geometry, source identity and undo/redo when only process limits change.
+    Review(Review source, DfmProfile? profile, CancellationToken ct)
+    {
+        Document = source.Document;
+        Profile = source.Profile with { Dfm = profile };
+        Profile.Validate();
+        Sheet = profile?.Stock ?? source.Sheet;
+        var cache = new Dictionary<Revision, Revision>(ReferenceEqualityComparer.Instance);
+        Revision Update(Revision revision)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!cache.TryGetValue(revision, out var result))
+                cache[revision] = result = new(revision.State, Dfm.Check(revision.Check, profile, Profile.Scale(Document), ct));
+            return result;
+        }
+        Initial = Update(source.Initial);
+        Current = Update(source.Current);
+        foreach (var rev in source.undo.Reverse()) undo.Push(Update(rev));
+        foreach (var rev in source.redo.Reverse()) redo.Push(Update(rev));
     }
     public void Undo()
     {
@@ -167,7 +189,7 @@ public sealed class Review
         var prior = old.Issues.CountBy(Key).ToDictionary();
         foreach (var i in now.Issues)
         {
-            if (!close && !trimReturns && i.Level == Level.Warning)
+            if (i.IsDfm || !close && !trimReturns && i.Level == Level.Warning)
                 continue;
             var key = Key(i);
             if (!prior.TryGetValue(key, out var left) || left == 0)
@@ -178,7 +200,7 @@ public sealed class Review
         if (trimReturns && (old.Metrics.FreeEnds != now.Metrics.FreeEnds ||
             old.Metrics.Components != now.Metrics.Components ||
             old.Metrics.Intersections - now.Metrics.Intersections != changes.Count ||
-            now.Issues.Any(i => i.Ids?.Any(usedByReturns.Contains) == true)))
+            now.Issues.Any(i => !i.IsDfm && i.Ids?.Any(usedByReturns.Contains) == true)))
             throw new InvalidOperationException("Повторная проверка не подтвердила устранение возврата без новых дефектов.");
         if (close && (old.Metrics.FreeEnds - now.Metrics.FreeEnds != 2 ||
             old.Metrics.Components != now.Metrics.Components ||

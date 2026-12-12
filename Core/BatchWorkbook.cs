@@ -64,7 +64,7 @@ public static class BatchWorkbook
                 var details = new List<object?[]> {
                     new object[] { "Файл", "Проверка", "Совпадение", "Слой 0", "Ширина, мм", "Высота, мм", "Резка, мм",
                         "Гравировка, мм", "Площадь, мм²", "Отверстия", "Врезки", "Материал", "Толщина, мм", "Плотность, кг/м³",
-                        "Масса, кг", "Изменения", "Замечания", "Исходный путь", "Экспорт" }
+                        "Масса, кг", "Изменения", "Замечания", "Исходный путь", "Экспорт", "Профиль DFM", "Оборудование", "DFM", "Предупреждения DFM" }
                 };
                 foreach (var item in rows)
                 {
@@ -74,9 +74,11 @@ public static class BatchWorkbook
                     details.Add([item.Name, item.StatusText, item.Match, item.Pending ? "Резка (предварительно)" : null,
                         data?.WidthMm, data?.HeightMm, item.Length, item.Check?.Metrics.EngravingLengthMm, item.Area,
                         item.Check?.Metrics.Holes, item.Pierces, sheet?.Material, sheet?.ThicknessMm, sheet?.DensityKgM3,
-                        item.Mass, item.Review?.Current.State.Changes.Length, item.Notes, item.Path, item.Output]);
+                        item.Mass, item.Review?.Current.State.Changes.Length, item.Notes, item.Path, item.Output,
+                        item.Review?.Profile.Dfm?.Name, item.Review?.Profile.Dfm?.Machine, item.DfmStatus,
+                        string.Join("\n", item.Check?.Issues.Where(i => i.IsDfm).Select(i => $"{i.Code} {i.Text} {i.Measurement}") ?? [])]);
                 }
-                Write("xl/worksheets/sheet1.xml", Sheet(details, [40,20,18,26,17,17,18,20,21,14,12,30,17,22,16,14,60,65,65], true));
+                Write("xl/worksheets/sheet1.xml", Sheet(details, [40,20,18,26,17,17,18,20,21,14,12,30,17,22,16,14,60,65,65,32,24,21,70], true));
                 var totals = BatchTotals.Of(rows);
                 object?[] Total(string label, BatchSum s) => [label, s.Value, s.Known, rows.Count];
                 Write("xl/worksheets/sheet2.xml", Sheet([
@@ -85,6 +87,8 @@ public static class BatchWorkbook
                     Total("Масса, кг", totals.Mass), Total("Врезки (оценка)", totals.Pierces),
                     ["Предварительная роль слоя", rows.Count(r => r.Pending)],
                     ["Готовы к экспорту", rows.Count(r => r.Ready)],
+                    ["Проверка DFM включена", rows.Count(r => r.Review?.Profile.Dfm != null)],
+                    ["Файлы с замечаниями DFM", rows.Count(r => r.Check?.Issues.Any(i => i.IsDfm) == true)],
                     ["Каждый файл учтён отдельно. А и Б — зеркальные варианты одной группы."],
                     ["Пропуски исключены из сумм. Длина включает геометрию с ошибками."]
                 ], [35,24,21,21], false));

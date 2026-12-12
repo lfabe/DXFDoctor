@@ -91,7 +91,8 @@ public sealed class ProfileWindow : Window
             try
             {
                 var chosen = new Profile(layers.ToDictionary(p => p.Key, p => (Role)p.Value.SelectedIndex), Scales[units.SelectedIndex],
-                    Value(near), Value(gap), Value(micro), Value(budget), closed.IsChecked == true, clean.IsChecked == true, join.IsChecked == true, draft.IsChecked == true, Value(returnLimit));
+                    Value(near), Value(gap), Value(micro), Value(budget), closed.IsChecked == true, clean.IsChecked == true, join.IsChecked == true, draft.IsChecked == true, Value(returnLimit))
+                    { Dfm = profile.Dfm };
                 chosen.Validate();
                 Choice = chosen;
                 DialogResult = true;
