@@ -6,6 +6,7 @@
  <DockPanel>
   <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0" LastChildFill="False">
    <Button Content="Отключить DFM" Click="Disable"/>
+   <Button Style="{StaticResource TopicHelp}"/>
    <Button DockPanel.Dock="Right" Content="Применить" IsDefault="True" Style="{StaticResource Primary}" Click="Apply"/>
    <Button DockPanel.Dock="Right" Content="Отмена" IsCancel="True"/>
   </DockPanel>

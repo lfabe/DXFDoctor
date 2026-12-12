@@ -1,0 +1,50 @@
+<Window x:Class="Desktop.HelpWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Style="{StaticResource {x:Type Window}}"
+ Title="Справка · DXF Doctor" Width="910" Height="670" MinWidth="695" MinHeight="465" WindowStartupLocation="CenterOwner">
+ <DockPanel Background="White">
+  <Border DockPanel.Dock="Top" Background="#101D2D" Padding="18,14">
+   <DockPanel>
+    <Button Content="Закрыть" Style="{StaticResource Tool}" DockPanel.Dock="Right" IsCancel="True"/>
+    <TextBlock Text="Справка" Foreground="White" FontWeight="SemiBold" FontSize="21" VerticalAlignment="Center"/>
+    <TextBlock Name="VersionLabel" Foreground="#A8DCD8" Margin="14,0" VerticalAlignment="Center"/>
+   </DockPanel>
+  </Border>
+  <Border DockPanel.Dock="Bottom" Background="#EFF4F7" Padding="14,10">
+   <DockPanel>
+    <Button DockPanel.Dock="Right" x:Name="UpdateButton" Click="Check" Content="Проверить обновления" ToolTip="Запросить последнюю стабильную версию на GitHub"/>
+    <Button DockPanel.Dock="Right" Name="ReleaseButton" Content="Открыть релиз ↗" Click="OpenRelease" Visibility="Collapsed" Style="{StaticResource Primary}"/>
+    <TextBlock Name="UpdateStatus" Style="{StaticResource Muted}" Margin="6,0,8,0" Text="Справка доступна без сети. Обновления проверяются вручную через GitHub." VerticalAlignment="Center"/>
+   </DockPanel>
+  </Border>
+  <Grid>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="274"/><ColumnDefinition/></Grid.ColumnDefinitions>
+   <DockPanel Grid.Column="0" Background="#F5F8FA">
+    <Grid DockPanel.Dock="Top" Margin="12">
+     <TextBox Name="Search" Padding="10,8" ToolTip="Введите слово или код ошибки · Ctrl+F" AutomationProperties.Name="Поиск по справке"/>
+     <TextBlock Name="Placeholder" Text="Поиск по слову или коду" Margin="11,0" Foreground="#657689" IsHitTestVisible="False" VerticalAlignment="Center"/>
+    </Grid>
+    <ListBox Name="Topics" Background="Transparent" BorderThickness="0" Margin="8,0,6,8" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="Choose">
+     <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Title}" TextWrapping="Wrap" Padding="8,8"/></DataTemplate></ListBox.ItemTemplate>
+    </ListBox>
+   </DockPanel>
+   <ScrollViewer Name="Reader" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="24,20,24,16">
+     <TextBlock Name="Heading" FontSize="23" FontWeight="SemiBold" TextWrapping="Wrap"/>
+     <TextBlock Name="Lead" FontSize="15" LineHeight="22" Foreground="#465E74" Margin="0,8,0,16" TextWrapping="Wrap"/>
+     <ItemsControl Name="Steps">
+      <ItemsControl.ItemTemplate><DataTemplate>
+       <DockPanel Margin="0,0,0,14">
+        <Border VerticalAlignment="Top" Width="25" Height="25" Background="#DDF3EF" CornerRadius="13">
+         <TextBlock Text="{Binding Number}" Foreground="{StaticResource Teal}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <TextBlock Text="{Binding Text}" LineHeight="21" TextWrapping="Wrap" Margin="10,1,0,0"/>
+       </DockPanel>
+      </DataTemplate></ItemsControl.ItemTemplate>
+     </ItemsControl>
+     <Border Name="TipBox" Padding="14,11" Background="#E8F6F3" CornerRadius="6"><TextBlock Name="Tip" TextWrapping="Wrap" LineHeight="20" Foreground="#125D59"/></Border>
+     <Button x:Name="Lesson" Click="StartLesson" Style="{StaticResource Primary}" HorizontalAlignment="Left" Content="Пройти обучение" Margin="0,16,0,0"/>
+    </StackPanel>
+   </ScrollViewer>
+  </Grid>
+ </DockPanel>
+</Window>

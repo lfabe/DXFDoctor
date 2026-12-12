@@ -27,6 +27,7 @@
   <DockPanel x:Name="Root">
    <Border DockPanel.Dock="Top" Background="White" Padding="14,10">
     <DockPanel>
+     <Button DockPanel.Dock="Right" Content="?" Click="ShowHelp" ToolTip="Пакетная проверка · F1" AutomationProperties.Name="Справка по пакету" Padding="9,6"/>
      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" x:Name="OutputTools">
       <Button Content="Маркировка" Click="MarkClick" ToolTip="Нанести обозначения на отмеченные детали"/>
       <Button Name="PriceButton" Content="Стоимость" Click="ConfigurePrice" ToolTip="Установить тариф и тираж для отмеченных файлов"/>

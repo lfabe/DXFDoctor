@@ -1,0 +1,66 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="DXF Doctor" Manufacturer="lfabe" Language="1049" Codepage="1251"
+           Version="$(Version)" Scope="perUser" UpgradeCode="88F17F97-B32A-4080-ABFA-C5703B2F358B">
+    <SummaryInformation Description="DXF Doctor" Manufacturer="lfabe" Codepage="1251"/>
+    <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия DXF Doctor."/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <Icon Id="Doctor.ico" SourceFile="Desktop\Assets\DXFDoctor.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="Doctor.ico"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/lfabe/DXFDoctor"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsLocal" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="DXF Doctor">
+          <Component Id="Integration" Guid="F2C6FE24-8EFD-490A-990F-885D250ED040">
+            <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="DXF Doctor"
+                      Target="[INSTALLFOLDER]DXFDoctor.exe" WorkingDirectory="INSTALLFOLDER" Icon="Doctor.ico"/>
+            <RegistryValue Root="HKCU" Key="Software\Classes\DXFDoctor.Drawing" Value="Чертёж DXF" Type="string" KeyPath="yes"/>
+            <RegistryValue Root="HKCU" Key="Software\Classes\DXFDoctor.Drawing\DefaultIcon" Value="&quot;[INSTALLFOLDER]DXFDoctor.exe&quot;,0" Type="string"/>
+            <RegistryValue Root="HKCU" Key="Software\Classes\DXFDoctor.Drawing\shell\open\command"
+                           Value="&quot;[INSTALLFOLDER]DXFDoctor.exe&quot; &quot;%1&quot;" Type="string"/>
+            <RegistryValue Root="HKCU" Key="Software\Classes\.dxf\OpenWithProgids" Name="DXFDoctor.Drawing" Value="" Type="string"/>
+            <RegistryValue Root="HKCU" Key="Software\Classes\Applications\DXFDoctor.exe\SupportedTypes" Name=".dxf" Value="" Type="string"/>
+            <RegistryValue Root="HKCU" Key="Software\Classes\Applications\DXFDoctor.exe\shell\open\command"
+                           Value="&quot;[INSTALLFOLDER]DXFDoctor.exe&quot; &quot;%1&quot;" Type="string"/>
+            <RegistryValue Root="HKCU" Key="Software\RegisteredApplications" Name="DXF Doctor" Value="Software\DXFDoctor\Capabilities" Type="string"/>
+            <RegistryValue Root="HKCU" Key="Software\DXFDoctor\Capabilities" Name="ApplicationName" Value="DXF Doctor" Type="string"/>
+            <RegistryValue Root="HKCU" Key="Software\DXFDoctor\Capabilities" Name="ApplicationDescription" Value="Проверка DXF перед лазерной резкой" Type="string"/>
+            <RegistryValue Root="HKCU" Key="Software\DXFDoctor\Capabilities\FileAssociations" Name=".dxf" Value="DXFDoctor.Drawing" Type="string"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder"/>
+    <Feature Id="Complete" Title="DXF Doctor" Level="1">
+      <ComponentRef Id="Integration"/>
+      <ComponentGroupRef Id="PublishFiles"/>
+    </Feature>
+    <UI>
+      <TextStyle Id="Normal" FaceName="Segoe UI" Size="9"/>
+      <TextStyle Id="Title" FaceName="Segoe UI" Size="14" Bold="yes" Green="110" Blue="105"/>
+      <Property Id="DefaultUIFont" Value="Normal"/>
+      <Dialog Id="StartDlg" Width="350" Height="195" Title="DXF Doctor">
+        <Control Id="Heading" Type="Text" X="18" Y="15" Width="315" Height="26" Text="{\Title}DXF Doctor [ProductVersion]"/>
+        <Control Id="Scope" Type="Text" X="18" Y="51" Width="310" Height="40" Text="Программа будет установлена для текущего пользователя. В меню «Пуск» появится ярлык DXF Doctor."/>
+        <Control Id="Info" Type="Text" X="18" Y="95" Width="310" Height="43" Text="В меню «Открыть с помощью» для файлов DXF добавится DXF Doctor. Текущее приложение по умолчанию сохранится."/>
+        <Control Id="Proceed" Type="PushButton" X="147" Y="155" Width="96" Height="23" Default="yes" Text="Установить">
+          <Publish Event="EndDialog" Value="Return"/>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="250" Y="155" Width="80" Height="23" Cancel="yes" Text="Отмена">
+          <Publish Event="EndDialog" Value="Exit"/>
+        </Control>
+      </Dialog>
+      <Dialog Id="FinishDlg" Width="350" Height="150" Title="DXF Doctor">
+        <Control Id="Done" Type="Text" X="18" Y="15" Width="315" Height="27" Text="{\Title}Установка завершена"/>
+        <Control Id="Info" Type="Text" X="18" Y="55" Width="310" Height="40" Text="Запустите DXF Doctor через меню «Пуск». На начальном экране выберите «Пройти обучение». Справка доступна по F1."/>
+        <Control Id="Close" Type="PushButton" X="238" Y="110" Width="94" Height="23" Default="yes" Cancel="yes" Text="Готово">
+          <Publish Event="EndDialog" Value="Return"/>
+        </Control>
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="StartDlg" Before="ExecuteAction" Condition="NOT Installed"/>
+        <Show Dialog="FinishDlg" OnExit="success" Condition="NOT Installed"/>
+      </InstallUISequence>
+    </UI>
+  </Package>
+</Wix>

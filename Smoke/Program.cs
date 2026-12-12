@@ -35,6 +35,26 @@ class Program
                 throw new Exception("Disabled " + b.Name);
             b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
+        void AssertF1(Window owner, string expected)
+        {
+            string? actual = null;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                var help = owner.OwnedWindows.OfType<HelpWindow>().SingleOrDefault();
+                if (help == null) return;
+                actual = (help.Topics.SelectedItem as Article)?.Key;
+                help.Close();
+            };
+            timer.Start();
+            var key = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(owner), 0, System.Windows.Input.Key.F1)
+                { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent };
+            owner.RaiseEvent(key);
+            timer.Stop();
+            if (!key.Handled || actual != expected) throw new Exception($"F1 expected {expected}, got {actual}");
+        }
         w.ContentRendered += async (_, _) =>
         {
             try
@@ -43,6 +63,34 @@ class Program
                     !decoder.Frames.Select(frame => frame.PixelWidth).Order().SequenceEqual(new[] { 16, 20, 24, 32, 40, 48, 64, 96, 128, 256 }))
                     throw new Exception("Missing window icon sizes");
                 Capture("welcome");
+                AssertF1(w, "start");
+                var help = new HelpWindow("gap") { Owner = w, ShowActivated = false };
+                help.Show();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                if (!help.Heading.Text.Contains("Разрыв")) throw new Exception("Help topic missing");
+                help.Search.Text = "GEO-005";
+                if (help.Topics.Items.Count != 1) throw new Exception("Issue search failed");
+                help.Search.Text = "нет-такого-раздела";
+                if (help.Topics.Items.Count != 0 || !help.Heading.Text.Contains("найдено")) throw new Exception("Empty help state");
+                help.Search.Text = "стоимость";
+                if (help.Topics.Items.Count == 0) throw new Exception("Text search");
+                help.Search.Clear();
+                help.Topics.SelectedItem = Guide.Pages.First(p => p.Key == "gap");
+                Capture("guide",help);
+                help.Close();
+                var lesson = new MainWindow { Owner = w, ShowActivated = false, Width = 1220, Height = 800 };
+                lesson.Show();
+                await lesson.StartLesson();
+                for (int index = 1; index <= 5; index++)
+                {
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    if (!lesson.StepTitle.Text.Contains($"{index} из 5")) throw new Exception(lesson.StepTitle.Text);
+                    if (index == 2) Capture("training",lesson);
+                    if (index == 3) AssertF1(lesson, "gap");
+                    if (index == 5 && lesson.Issues.Items.Count != 0) throw new Exception("Unfinished tutorial");
+                    await lesson.AdvanceLesson();
+                }
+                if (w.Workspace.IsVisible || lesson.IsVisible) throw new Exception("Tutorial did not close independently");
                 await BatchScenario.Run(w);
                 var optimize = Path.Combine(dir.FullName, "Optimization.dxf");
                 File.WriteAllText(optimize, ("0 SECTION 2 HEADER 9 $ACADVER 1 AC1027 9 $INSUNITS 70 4 0 ENDSEC 0 SECTION 2 ENTITIES " +
@@ -201,6 +249,7 @@ class Program
                 label.LetterHeight.Text = "6";
                 if (!label.PreviewButton.IsEnabled) throw new Exception(label.Hint.Text);
                 Capture("mark-options", label);
+                AssertF1(label, "mark");
                 label.Close();
                 await w.Plan(null, marking: label.Choice);
                 if (!w.Detail.Text.Contains("ОПОРА А-012") || w.View.Selected.Length < 8) throw new Exception("Mark preview");

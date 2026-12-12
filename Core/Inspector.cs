@@ -309,7 +309,11 @@ public static class Inspector
         if (boxes.Length == 0)
             yield break;
         int[] index = Enumerable.Range(0, boxes.Length).ToArray();
-        Box[] tree = new Box[4 * boxes.Length];
+        // A balanced split halves the largest leaf (rounding up) at every level.
+        const int leafSize = 12;
+        int leaves = 1;
+        while ((long)leaves * leafSize < boxes.Length) leaves *= 2;
+        Box[] tree = new Box[2 * leaves];
         void Build(int n, int l, int r)
         {
             ct.ThrowIfCancellationRequested();
@@ -317,7 +321,7 @@ public static class Inspector
             for (int i = l + 1; i < r; i++)
                 b = b.Union(boxes[index[i]]);
             tree[n] = b;
-            if (r - l <= 12)
+            if (r - l <= leafSize)
                 return;
             var byX = b.Width >= b.Height;
             Array.Sort(index, l, r - l, Comparer<int>.Create((a, c) => byX ?
@@ -337,7 +341,7 @@ public static class Inspector
                 var (n, l, r) = item;
                 if (!boxes[i].Overlaps(tree[n], tol))
                     continue;
-                if (r - l > 12)
+                if (r - l > leafSize)
                 {
                     stack.Push((n * 2, l, (l + r) / 2));
                     stack.Push((n * 2 + 1, (l + r) / 2, r));
@@ -365,6 +369,10 @@ public static class Inspector
             return default;
         var nesting = new List<Contour>();
         var containers = new List<List<int>>();
+        // A contour cannot contain the reference point outside its bounds.
+        // Segment bounds include the extrema of arcs, not just endpoints.
+        var bounds = groups.Select(group => group.Select(j => seg[j].Bounds)
+            .Aggregate((a, b) => a.Union(b))).ToArray();
         double sum = 0;
         int holes = 0;
         foreach (var group in groups)
@@ -391,13 +399,13 @@ public static class Inspector
             } while (i != start);
             var enclosing = new List<int>();
             containers.Add(enclosing);
+            var ray = new Edge(p, p + new P(1e11, 1.324717957e10));
             for (int g = 0; g < groups.Length; g++)
             {
                 var other = groups[g];
-                if (other == group)
+                if (other == group || !bounds[g].Overlaps(Box.Of(p), Eps))
                     continue;
                 bool inside = false;
-                var ray = new Edge(p, p + new P(1e11, 1.324717957e10));
                 foreach (var j in other)
                 {
                     var e = seg[j].E;

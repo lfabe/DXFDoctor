@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SizeChanged += (_, _) => BrandName.Visibility = ActualWidth < 1110 && review != null ? Visibility.Collapsed : Visibility.Visible;
         MaterialList.ItemsSource = new[] { "Не выбран" }.Concat(Material.Catalogue.Select(m => m.Name))
             .Append("Свой материал").ToArray();
         MaterialList.SelectedIndex = 0;
@@ -54,7 +55,7 @@ public partial class MainWindow : Window
                 cancel.Cancel();
                 e.Cancel = true;
             }
-            else if (!Leave())
+            else if (!teaching && !Leave())
                 e.Cancel = true;
         };
     }
@@ -195,6 +196,7 @@ public partial class MainWindow : Window
     }
     async void Configure(object sender, RoutedEventArgs e)
     {
+        if (teaching) { new HelpWindow("layers") { Owner = this }.ShowDialog(); return; }
         if (review == null || preview != null || stale)
             return;
         var dialog = new ProfileWindow(review.Document, review.Profile) { Owner = this };
@@ -304,6 +306,7 @@ public partial class MainWindow : Window
         var doc = review.Document;
         var p = review.Profile;
         var rev = review.Current;
+        BrandName.Visibility = ActualWidth < 1110 ? Visibility.Collapsed : Visibility.Visible;
         var check = rev.Check;
         OptimizationList.Visibility = Visibility.Collapsed;
         OptimizationList.ItemsSource = null;
@@ -375,6 +378,7 @@ public partial class MainWindow : Window
         SetStats(rev);
         FilterList();
         ClearSelection();
+        UpdateLesson();
         if (stale)
             InvalidateReview();
     }
@@ -655,6 +659,7 @@ public partial class MainWindow : Window
                 Detail.Text = plan.OptimizationSummary;
             }
             SetStats(plan.After);
+            UpdateLesson();
             if (issue == null)
                 View.Fit();
             else
@@ -770,7 +775,7 @@ public partial class MainWindow : Window
             return;
         if (Keyboard.Modifiers == ModifierKeys.Control)
         {
-            if (e.Key == Key.O)
+            if (e.Key == Key.O && !teaching)
                 OpenFile(sender, e);
             if (review == null || stale)
                 return;

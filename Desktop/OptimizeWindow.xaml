@@ -5,6 +5,7 @@
  <Border Padding="22,18" Background="White">
   <DockPanel>
    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+    <Button Style="{StaticResource TopicHelp}"/>
     <Button Content="Отмена" IsCancel="True"/>
     <Button Content="Предпросмотр" Click="PreviewClick" IsDefault="True" Style="{StaticResource Primary}"/>
    </StackPanel>

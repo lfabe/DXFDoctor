@@ -11,10 +11,10 @@
     <DockPanel LastChildFill="False">
      <StackPanel Orientation="Horizontal" Margin="0,0,10,0" VerticalAlignment="Center">
       <Image Width="32" Height="32" Source="{StaticResource DoctorMark}"/>
-      <TextBlock Text="DXF Doctor" FontWeight="Bold" FontSize="20" Margin="10,0,0,1" VerticalAlignment="Center"/>
+      <TextBlock Name="BrandName" Text="DXF Doctor" FontWeight="Bold" FontSize="20" Margin="10,0,0,1" VerticalAlignment="Center"/>
      </StackPanel>
-     <Button Content="_Открыть" Click="OpenFile" ToolTip="Ctrl+O"/>
-     <Button Content="Пакет" Click="ShowBatch" ToolTip="Проверить несколько файлов или папку DXF"/>
+     <Button Name="OpenButton" Content="_Открыть" Click="OpenFile" ToolTip="Ctrl+O"/>
+     <Button Name="BatchButton" Content="Пакет" Click="ShowBatch" ToolTip="Проверить несколько файлов или папку DXF"/>
      <StackPanel x:Name="Commands" Orientation="Horizontal">
       <Button Content="_Проверить" Click="Recheck" ToolTip="F5"/>
       <Button Content="Профиль" Click="Configure" ToolTip="Единицы, роли слоёв и допуски"/>
@@ -23,9 +23,20 @@
       <Button x:Name="Undo" Margin="14,2,2,2" FontFamily="Segoe MDL2 Assets" FontSize="17" Content="&#xE7A7;" Click="UndoClick" ToolTip="Отменить · Ctrl+Z"/>
       <Button x:Name="Redo" FontFamily="Segoe MDL2 Assets" FontSize="17" Content="&#xE7A6;" Click="RedoClick" ToolTip="Повторить · Ctrl+Y"/>
      </StackPanel>
+     <Button DockPanel.Dock="Right" Content="Справка" Click="ShowHelp" Padding="9,8" ToolTip="F1 · Справка и проверка обновлений" Margin="7,2,0,2"/>
      <StackPanel x:Name="SaveTools" Orientation="Horizontal" DockPanel.Dock="Right">
       <Button Content="Отчёт" Click="SaveReport" ToolTip="Сохранить отчёт JSON"/>
       <Button x:Name="ExportButton" Style="{StaticResource Primary}" Content="_Экспорт DXF" Click="Export" ToolTip="Ctrl+S"/>
+     </StackPanel>
+    </DockPanel>
+   </Border>
+   <Border Name="LessonPanel" Visibility="Collapsed" DockPanel.Dock="Top" Padding="15,10" Background="#E1F5F1">
+    <DockPanel>
+     <Button Content="Выйти" Click="ExitLesson" DockPanel.Dock="Right" Background="Transparent" ToolTip="Закрыть учебное окно"/>
+     <Button Name="NextStep" Click="LessonClick" Style="{StaticResource Primary}" DockPanel.Dock="Right" Margin="10,1"/>
+     <StackPanel VerticalAlignment="Center">
+      <TextBlock Name="StepTitle" Foreground="#005C54" FontSize="15" FontWeight="SemiBold"/>
+      <TextBlock Name="StepHint" Margin="0,3,0,0" TextWrapping="Wrap"/>
      </StackPanel>
     </DockPanel>
    </Border>
@@ -142,7 +153,7 @@
       </DockPanel>
       <ScrollViewer x:Name="PropertiesPanel" Grid.Column="2" Background="White" VerticalScrollBarVisibility="Auto">
        <StackPanel Margin="16">
-        <TextBlock x:Name="DetailTitle" Style="{StaticResource H}"/>
+        <DockPanel><Button Content="?" DockPanel.Dock="Right" Click="ShowHelp" Padding="8,3" VerticalAlignment="Top" ToolTip="Пояснить текущую задачу · F1" AutomationProperties.Name="Справка по текущей задаче"/><TextBlock x:Name="DetailTitle" Style="{StaticResource H}"/></DockPanel>
         <TextBlock x:Name="Detail" Margin="0,9,0,12" TextWrapping="Wrap" LineHeight="21"/>
         <Button x:Name="Fix" Style="{StaticResource Primary}" Click="Repair" Content="Предпросмотр"/>
         <Button x:Name="CancelPreview" Click="Discard" Content="Отменить просмотр" Visibility="Collapsed"/>
@@ -203,7 +214,11 @@
         <Button Click="OpenFolder" Content="Проверить папку" Padding="18,13" Background="#263C50" Foreground="White" Margin="0,0,10,6"/>
         <Button Click="Example" Content="Открыть пример" Padding="20,13" Background="#263C50" Foreground="White" Margin="0,0,0,6"/>
        </WrapPanel>
-       <TextBlock Text="Локальная обработка   •   Без подключения к сети" Foreground="#91A9BE" FontSize="13"/>
+       <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+        <Button Click="Learn" Content="Пройти обучение  →" Foreground="#65E6D3" Background="#1C3746" Padding="12,9" Margin="0,0,12,0"/>
+        <TextBlock Text="5 шагов на примере" Foreground="#C3D4E2" VerticalAlignment="Center"/>
+       </StackPanel>
+       <TextBlock Text="Чертежи обрабатываются локально   •   F1 — справка" Foreground="#A7BDCE" TextWrapping="Wrap" FontSize="13"/>
       </StackPanel>
       <Viewbox Grid.Column="1" Margin="5">
        <Canvas Width="440" Height="380">

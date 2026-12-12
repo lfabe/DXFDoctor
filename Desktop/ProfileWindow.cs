@@ -27,6 +27,7 @@ public sealed class ProfileWindow : Window
         var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var action = new Button { Content = "Применить и проверить", Style = (Style)FindResource("Primary"), IsDefault = true };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 16, 0, 0) };
+        buttons.Children.Add(new Button { Style = (Style)FindResource("TopicHelp") });
         buttons.Children.Add(new Button { Content = "Отмена", IsCancel = true });
         buttons.Children.Add(action);
         DockPanel.SetDock(buttons, Dock.Bottom);

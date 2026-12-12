@@ -9,7 +9,7 @@ foreach (var dir in args)
         try
         {
             var doc = Dxf.Open(path);
-            var profile = new Profile(doc.Layers.ToDictionary(l => l, l => l == "MARK" ? Role.Engrave : Role.Cut), doc.UnitMm ?? 1);
+            var profile = new Profile(doc.Layers.ToDictionary(l => l, l => l is "MARK" or Marking.Layer ? Role.Engrave : Role.Cut), doc.UnitMm ?? 1);
             var r = new Review(doc, profile);
             var issues = r.Current.Check.Issues;
             Console.WriteLine($"{Path.GetFileName(path)} {doc.Version} {doc.EncodingName} L={string.Join("/", doc.Layers)} {doc.Original.Length} obj {string.Join(" ", doc.Original.GroupBy(o => o.Type).Select(g => g.Key + "=" + g.Count()))}");
@@ -34,7 +34,7 @@ review.Apply(review.Prepare(null));
 review.Apply(review.Prepare(review.Current.Check.Issues.Single()));
 var output = Path.Combine(folder.FullName, "Plate_checked.dxf");
 if (!File.Exists(output) && !File.Exists(Path.ChangeExtension(output, ".json"))) Reports.Export(review, output);
-foreach (int count in new[] { 10000, 100000 })
+foreach (int count in new[] { 1500, 10000, 100000 })
 {
     var data = new StringBuilder("0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1027\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n");
     for (int i = 0; i < count; i++)
@@ -49,6 +49,9 @@ foreach (int count in new[] { 10000, 100000 })
     }));
     timer.Stop();
     Console.WriteLine($"{count}: parse {read} ms, total {timer.ElapsedMilliseconds} ms, peak working set {Process.GetCurrentProcess().PeakWorkingSet64 / 1048576} MiB");
+    if (count == 1500 && (result.Current.Check.Metrics.Holes != 0 ||
+        result.Current.Check.Metrics.CutAreaMm2 is not double area || Math.Abs(area - count * Math.PI) > 1e-6))
+        throw new Exception("Incorrect circle nesting");
     if (result.Current.Check.Status != Status.Passed)
         throw new Exception("Unexpected failure");
 }

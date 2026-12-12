@@ -4,6 +4,14 @@ namespace Desktop;
 
 public partial class App : Application
 {
+    void OpenTopic(object sender, RoutedEventArgs e) => Guide.Show(Window.GetWindow((DependencyObject)sender));
+    void HelpKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.F1 || sender is not Window window) return;
+        e.Handled = true;
+        if (window is HelpWindow help) help.Search.Focus();
+        else Guide.Show(window);
+    }
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);

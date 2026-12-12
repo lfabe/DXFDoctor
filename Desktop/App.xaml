@@ -5,6 +5,7 @@
   <SolidColorBrush x:Key="Teal" Color="#00776E"/>
   <SolidColorBrush x:Key="Rule" Color="#DAE2E9"/>
   <Style TargetType="Window">
+   <EventSetter Event="PreviewKeyDown" Handler="HelpKey"/>
    <Setter Property="Icon" Value="/DXFDoctor;component/Assets/DXFDoctor.ico"/>
    <Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="FontSize" Value="14"/>
    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
@@ -29,6 +30,12 @@
   </Style>
   <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="{StaticResource Teal}"/>
+  </Style>
+  <Style x:Key="TopicHelp" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Content" Value="Справка · F1"/>
+   <Setter Property="Padding" Value="9,5"/>
+   <Setter Property="ToolTip" Value="Открыть инструкцию для этого окна"/>
+   <EventSetter Event="Click" Handler="OpenTopic"/>
   </Style>
   <Style x:Key="Tool" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="Foreground" Value="#E8F5FF"/><Setter Property="Background" Value="#24394E"/>

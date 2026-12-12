@@ -17,6 +17,7 @@ public partial class BatchWindow : Window
     CancellationTokenSource? operation;
     BatchItem[] Marked => rows.Where(i => i.Included).ToArray();
     BatchItem? Active => Table.SelectedItem as BatchItem;
+    void ShowHelp(object sender, RoutedEventArgs e) => Guide.Show(this);
 
     public BatchWindow(Profile defaults, string[] paths)
     {
