@@ -68,7 +68,7 @@ public static class BatchWorkbook
                     new object[] { "Файл", "Проверка", "Совпадение", "Слой 0", "Ширина, мм", "Высота, мм", "Резка, мм",
                         "Гравировка, мм", "Площадь, мм²", "Отверстия", "Врезки", "Материал", "Толщина, мм", "Плотность, кг/м³",
                         "Масса, кг", "Изменения", "Замечания", "Исходный путь", "Экспорт", "Профиль DFM", "Оборудование", "DFM", "Предупреждения DFM",
-                        "Сегменты", "Убрано оптимизацией", "Макс. отклонение при оптимизации, мм" }
+                        "Сегменты", "Убрано оптимизацией", "Макс. отклонение при оптимизации, мм", "Маркировка DD_MARK" }
                 };
                 foreach (var item in rows)
                 {
@@ -82,9 +82,10 @@ public static class BatchWorkbook
                         item.Mass, item.Review?.Current.State.Changes.Length, item.Notes, item.Path, item.Output,
                         item.Review?.Profile.Dfm?.Name, item.Review?.Profile.Dfm?.Machine, item.DfmStatus,
                         string.Join("\n", item.Check?.Issues.Where(i => i.IsDfm).Select(i => $"{i.Code} {i.Text} {i.Measurement}") ?? []),
-                        item.Check?.Metrics.Segments, optimized?.Sum(c => c.SavedSegments), optimized?.Max(c => (double?)c.DeviationMm)]);
+                        item.Check?.Metrics.Segments, optimized?.Sum(c => c.SavedSegments), optimized?.Max(c => (double?)c.DeviationMm),
+                        item.MarkText]);
                 }
-                Write("xl/worksheets/sheet1.xml", Sheet(details, [40,20,18,26,17,17,18,20,21,14,12,30,17,22,16,14,60,65,65,32,24,21,70,16,26,44], true));
+                Write("xl/worksheets/sheet1.xml", Sheet(details, [40,20,18,26,17,17,18,20,21,14,12,30,17,22,16,14,60,65,65,32,24,21,70,16,26,44,42], true));
                 var totals = BatchTotals.Of(rows);
                 object?[] Total(string label, BatchSum s) => [label, s.Value, s.Known, rows.Count];
                 List<object?[]> summary = [

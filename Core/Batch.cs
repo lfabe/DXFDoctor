@@ -15,6 +15,7 @@ public sealed class BatchItem
         foreach (var item in items) item.Match = groups.GetValueOrDefault(item, "");
     }
     public string Output { get; internal set; } = "";
+    public void SkipExport(string reason) => Output = "Пропущен · " + reason;
     public Revision? Saved { get; internal set; }
     public Result? Check => Review?.Current.Check;
     public bool Changed => Review is { CanUndo: true } && Review.Current.State != Saved?.State;
@@ -27,6 +28,7 @@ public sealed class BatchItem
     public CostResult? Estimate => Review?.Estimate(pending: Pending);
     public decimal? Cost => Estimate?.Amount?.Total;
     public int? Quantity => Review?.Pricing?.Quantity;
+    public string? MarkText => Review?.Current.State.Changes.FirstOrDefault(c => c.Mark != null)?.Mark?.Text;
     public void SetSheet(Sheet? sheet)
     {
         if (Review == null || Review.Profile.Dfm?.Stock != null) return;
@@ -140,7 +142,7 @@ public static class Batch
                         throw new InvalidDataException("Превышен размер пакета 256 МиБ. Откройте файл отдельно.");
                     var doc = Dxf.Open(full, ct);
                     var p = defaults with { Layers = new(defaults.Layers) };
-                    bool pending = doc.Layers is ["0"] && p.Of("0") == Role.Unassigned;
+                    bool pending = doc.Layers.Where(l => l != Marking.Layer).ToArray() is ["0"] && p.Of("0") == Role.Unassigned;
                     if (pending) p.Layers["0"] = Role.Cut;
                     var review = new Review(doc, p, ct);
                     rows.Add(new(full, review, pending, null));
@@ -173,6 +175,24 @@ public static class Batch
             catch (Exception e) when (FileProblem(e)) { plans.Add(new(item, null, e.Message)); }
         }
         return plans.ToArray();
+    }
+
+    public static BatchProposal[] PreviewMarks(IEnumerable<BatchItem> rows, Marking marking,
+        IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        return rows.Distinct().Select((item, index) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Report(item.Name);
+            if (!item.Ready) return new BatchProposal(item, null, item.Error ??
+                (item.Pending ? "Подтвердите резку на слое «0»." : "Устраните ошибки и завершите проверку."));
+            try
+            {
+                Dxf.VerifySource(item.Review!.Document);
+                return new BatchProposal(item, marking.Prepare(item.Review, index, ct), null);
+            }
+            catch (Exception e) when (FileProblem(e)) { return new BatchProposal(item, null, e.Message); }
+        }).ToArray();
     }
 
     public static void Apply(IReadOnlyList<BatchProposal> proposals)

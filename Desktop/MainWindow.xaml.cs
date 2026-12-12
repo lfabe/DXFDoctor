@@ -65,7 +65,7 @@ public partial class MainWindow : Window
         StatusText.Foreground = Brushes.Firebrick;
         SaveTools.IsEnabled = Commands.IsEnabled = CleanButton.IsEnabled = Fix.IsEnabled = false;
         SetupPanel.IsEnabled = false;
-        ReturnsButton.IsEnabled = OptimizeButton.IsEnabled = false;
+        ReturnsButton.IsEnabled = OptimizeButton.IsEnabled = MarkButton.IsEnabled = false;
         Overlay.Visibility = Visibility.Visible;
         OverlayText.Text = "Исходный файл изменён или недоступен";
     }
@@ -148,7 +148,7 @@ public partial class MainWindow : Window
                     ["CUT"] = Role.Cut,
                     ["MARK"] = Role.Engrave
                 }) : DefaultProfile();
-                bool suggestCut = !sample && doc.Layers is ["0"];
+                bool suggestCut = !sample && doc.Layers.Where(l => l != Marking.Layer).ToArray() is ["0"];
                 if (suggestCut)
                     p.Layers["0"] = Role.Cut;
                 return (Review: new Review(doc, p, ct), SuggestCut: suggestCut);
@@ -309,6 +309,9 @@ public partial class MainWindow : Window
         OptimizationList.ItemsSource = null;
         Issues.Visibility = Visibility.Visible;
         OptimizeButton.IsEnabled = !pendingCut && check.Metrics.Nesting != null;
+        MarkButton.IsEnabled = OptimizeButton.IsEnabled && !rev.State.Entities.Any(o => o.Layer == Marking.Layer);
+        MarkButton.ToolTip = MarkButton.IsEnabled ? "Добавить обозначение на слой гравировки DD_MARK" :
+            "Подтвердите резку и проверьте контуры. Повторная маркировка недоступна.";
         OptimizeButton.ToolTip = OptimizeButton.IsEnabled ? "Объединение отрезков и упрощение с контролем отклонения" :
             "Подтвердите роли слоёв и устраните ошибки контуров резки";
         View.Objects = rev.State.Entities;
@@ -351,7 +354,7 @@ public partial class MainWindow : Window
         StatusText.Foreground = !pendingCut && check.Status == Status.Passed ? (Brush)FindResource("Teal") : Brushes.SaddleBrown;
         Journal.Text = rev.State.Changes.Length == 0 ? "Изменений пока нет" : string.Join("\n", rev.State.Changes.Select((c, i) => $"{i + 1}. {c.Description}" + (c.DeviationMm > 0 ? $" · {c.DeviationMm:0.######} мм" : "")));
         Layers.Children.Clear();
-        foreach (var layer in doc.Layers)
+        foreach (var layer in doc.Layers.Union(rev.State.Entities.Select(o => o.Layer)))
         {
             var cb = new CheckBox
             {
@@ -542,13 +545,19 @@ public partial class MainWindow : Window
             return;
         }
         if (issue.Ids != null)
-        foreach (int id in issue.Ids)
-            View.Hidden.Remove(review!.Document.Original[id - 1].Layer);
+            foreach (var o in review!.Current.State.Entities.Where(o => issue.Ids.Contains(o.Id)))
+                View.Hidden.Remove(o.Layer);
         foreach (CheckBox box in Layers.Children)
             box.IsChecked = !View.Hidden.Contains((string)box.ToolTip);
         View.Locate(issue);
     }
     async void Clean(object sender, RoutedEventArgs e) => await Plan(null);
+    async void MarkClick(object sender, RoutedEventArgs e)
+    {
+        if (review == null || stale || preview != null) return;
+        var dialog = new MarkWindow(review.Document.Path, 1) { Owner = this };
+        if (dialog.ShowDialog() == true) await Plan(null, marking: dialog.Choice);
+    }
     async void OptimizeClick(object sender, RoutedEventArgs e)
     {
         if (review == null || stale || preview != null) return;
@@ -578,7 +587,7 @@ public partial class MainWindow : Window
         else if (Issues.SelectedItem is Issue issue)
             await Plan(RepairFor(issue));
     }
-    internal async Task Plan(Issue? issue, bool allReturns = false, OptimizationOptions? optimization = null)
+    internal async Task Plan(Issue? issue, bool allReturns = false, OptimizationOptions? optimization = null, Marking? marking = null)
     {
         if (pendingCut || stale || preview != null) return;
         await Run("Проверка исправлений…", async ct =>
@@ -586,6 +595,7 @@ public partial class MainWindow : Window
             var plan = await Task.Run(() =>
             {
                 Dxf.VerifySource(review!.Document);
+                if (marking != null) return marking.Prepare(review, ct: ct);
                 return optimization != null ? review.Optimize(optimization, ct) :
                     allReturns ? review.PrepareReturns(ct) : review.Prepare(issue, ct);
             }, ct);
@@ -600,7 +610,7 @@ public partial class MainWindow : Window
             }
             preview = plan;
             PropertiesPanel.ScrollToTop();
-            ReturnsButton.IsEnabled = OptimizeButton.IsEnabled = false;
+            ReturnsButton.IsEnabled = OptimizeButton.IsEnabled = MarkButton.IsEnabled = false;
             Commands.IsEnabled = SaveTools.IsEnabled = Layers.IsEnabled = Filter.IsEnabled = Issues.IsEnabled = CleanButton.IsEnabled = Compare.IsEnabled = false;
             Fix.Visibility = CancelPreview.Visibility = Overlay.Visibility = Visibility.Visible;
             Fix.Content = "Подтвердить изменения";
@@ -623,6 +633,17 @@ public partial class MainWindow : Window
                 lengthChange +
                 $"Изменения   {plan.Changes.Length}\nОтклонение   {plan.Changes.Max(c => c.DeviationMm):0.########} мм\n" +
                 string.Join("\n", plan.Changes.Take(6).Select(c => c.Description)) + (plan.Changes.Length > 6 ? "\n…" : "");
+            if (marking != null)
+            {
+                View.Hidden.Remove(Marking.Layer);
+                Issues.Visibility = NoIssues.Visibility = Visibility.Collapsed;
+                OptimizationList.ItemsSource = plan.Changes;
+                OptimizationList.Visibility = Visibility.Visible;
+                Counts.Text = "Маркировка · гравировка\nВыберите надпись для приближения";
+                DetailTitle.Text = "Маркировка · просмотр";
+                OverlayText.Text = "Бирюзовый — штрихи маркировки";
+                Detail.Text = plan.MarkSummary;
+            }
             if (optimization != null)
             {
                 Issues.Visibility = NoIssues.Visibility = Visibility.Collapsed;

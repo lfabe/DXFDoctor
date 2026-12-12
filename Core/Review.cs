@@ -7,6 +7,11 @@ namespace Doctor;
 public sealed record Revision(State State, Result Check);
 public sealed record Preview(Revision Before, Revision After, Change[] Changes)
 {
+    public string MarkSummary => Changes[0].Mark is MarkInfo m ?
+        $"«{m.Text}» · DD_MARK\nВысота {m.HeightMm:0.###} мм · отступ {m.MarginMm:0.###} мм\n" +
+        $"Поворот {(m.Vertical ? 90 : 0)}° · штрихов {Changes[0].Affected.Length}\n" +
+        $"Гравировка   {Before.Check.Metrics.EngravingLengthMm:0.###} → {After.Check.Metrics.EngravingLengthMm:0.###} мм" : "";
+
     public string OptimizationSummary =>
         $"Сегменты   {Before.Check.Metrics.Segments} → {After.Check.Metrics.Segments}\n" +
         $"Резка   {Before.Check.Metrics.CutLengthMm:0.####} → {After.Check.Metrics.CutLengthMm:0.####} мм\n" +

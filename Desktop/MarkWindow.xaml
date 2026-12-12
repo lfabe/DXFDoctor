@@ -1,0 +1,48 @@
+<Window x:Class="Desktop.MarkWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Style="{StaticResource {x:Type Window}}"
+ Title="Маркировка · DXF Doctor" Width="570" Height="602" MinWidth="470" MinHeight="375"
+ WindowStartupLocation="CenterOwner" Background="White">
+ <Border Padding="22,18" Background="White">
+ <DockPanel>
+  <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+   <Button Content="Отмена" IsCancel="True"/>
+   <Button x:Name="PreviewButton" Content="Предпросмотр" Click="Accept" Style="{StaticResource Primary}" IsDefault="True"/>
+  </StackPanel>
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+   <StackPanel x:Name="Form" Margin="0,0,6,0">
+    <TextBlock Text="Маркировка детали" FontSize="21" FontWeight="SemiBold"/>
+    <TextBlock x:Name="Scope" Style="{StaticResource Muted}" Margin="0,5,0,14"/>
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="125"/></Grid.ColumnDefinitions>
+     <StackPanel Margin="0,0,12,0"><TextBlock Text="Обозначение или шаблон"/><TextBox Name="LabelText" MaxLength="120"/></StackPanel>
+     <StackPanel Grid.Column="1"><TextBlock Text="Первый номер"/><TextBox Name="Start" Text="1" MaxLength="6"/></StackPanel>
+    </Grid>
+    <StackPanel Orientation="Horizontal" Margin="0,6,0,10">
+     <Button Content="Имя файла" Click="FileTemplate" Padding="10,5"/>
+     <Button Content="Номер" Click="NumberTemplate" Padding="10,5"/>
+     <Button Content="Номер и имя" Click="Both" Padding="10,5"/>
+    </StackPanel>
+    <Border Background="#101D2D" CornerRadius="6" Padding="14,12">
+     <StackPanel>
+      <Viewbox Height="48" Stretch="Uniform"><Canvas Name="SampleBounds"><Path Name="SamplePath" Stroke="#F3BE69" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
+      <TextBlock Name="Dimensions" Foreground="#BCD2E5" HorizontalAlignment="Center" Margin="0,9,0,0" FontSize="12"/>
+     </StackPanel>
+    </Border>
+    <Grid Margin="0,12,0,10">
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width="1.5*"/></Grid.ColumnDefinitions>
+     <StackPanel Margin="0,0,12,0"><TextBlock Text="Высота, мм"/><TextBox Name="LetterHeight" Text="4"/></StackPanel>
+     <StackPanel Grid.Column="1" Margin="0,0,12,0"><TextBlock Text="Отступ, мм"/><TextBox Name="MarginInput" Text="2"/></StackPanel>
+     <StackPanel Grid.Column="2"><TextBlock Text="Направление"/><ComboBox Name="Direction" SelectedIndex="0"><ComboBoxItem>Авто · 0° или 90°</ComboBoxItem><ComboBoxItem>Горизонтально</ComboBoxItem><ComboBoxItem>Вертикально</ComboBoxItem></ComboBox></StackPanel>
+    </Grid>
+    <CheckBox Name="Manual" Content="Задать центр надписи в координатах чертежа, мм"/>
+    <UniformGrid Columns="2" Margin="0,6,0,10" IsEnabled="{Binding ElementName=Manual,Path=IsChecked}">
+     <DockPanel Margin="0,0,14,0"><TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBox Name="CenterX" Text="0"/></DockPanel>
+     <DockPanel><TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBox Name="CenterY" Text="0"/></DockPanel>
+    </UniformGrid>
+    <TextBlock Name="Hint" TextWrapping="Wrap" Foreground="#9D3B19"/>
+    <TextBlock Style="{StaticResource Muted}" Text="Штрихи добавятся на слой гравировки DD_MARK. Проверяем отступ от краёв, отверстий и другой гравировки. Высота при поиске места сохраняется."/>
+   </StackPanel>
+  </ScrollViewer>
+ </DockPanel>
+ </Border>
+</Window>

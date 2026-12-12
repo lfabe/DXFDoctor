@@ -150,7 +150,8 @@ public sealed partial class Viewport : FrameworkElement
         var ids = change.Affected.ToHashSet();
         Selected = change.Affected;
         Box? bounds = null;
-        foreach (var o in Ghost.Where(o => ids.Contains(o.Id)))
+        var source = change.Kind == ActionKind.Mark ? Objects : Ghost;
+        foreach (var o in source.Where(o => ids.Contains(o.Id)))
             foreach (var edge in o.Edges)
                 bounds = bounds?.Union(edge.Bounds()) ?? edge.Bounds();
         if (bounds is Box box) Frame(box);

@@ -312,6 +312,8 @@ public static class Dxf
         var keep = state.Entities.ToDictionary(o => o.Id);
         var result = new StringBuilder();
         int cursor = 0;
+        var added = state.Entities.Where(o => o.Id > doc.Original.Length).ToArray();
+        var strokes = added.Length == 0 ? "" : MarkRecords.Prepare(doc, added, result, ref cursor);
         foreach (var old in doc.Original)
         {
             if (!keep.TryGetValue(old.Id, out var current))
@@ -346,6 +348,12 @@ public static class Dxf
                     cursor = t.DataEnd;
                 }
             }
+        }
+        if (added.Length != 0)
+        {
+            int end = doc.Tags[doc.Original[^1].End].Offset;
+            result.Append(doc.Source, cursor, end - cursor).Append(strokes);
+            cursor = end;
         }
         result.Append(doc.Source, cursor, doc.Source.Length - cursor);
         return Encoding.Latin1.GetBytes(result.ToString());

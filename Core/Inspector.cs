@@ -110,7 +110,7 @@ public static class Inspector
                 free.Add(node[0]);
             if (node.Count > 2)
                 branched.Add(Root(node[0].Index / 2));
-            if (node.Count > 2)
+            if (node.Count > 2 && !Letter(s))
                 issues.Add(new("GEO-010", Severity(s), "Ветвление · " + node.Count + " концов",
                 node[0].Point, node.Select(t => seg[t.Index / 2].Owner.Id).Distinct().ToArray()));
         }
@@ -227,6 +227,9 @@ public static class Inspector
                     { OverlapSpan = overlap });
                 continue;
             }
+            // Intentional stroke junctions within lettering (А, Ж, Т, ...).
+            // Duplicate strokes, overlaps and contacts with other layers are still checked.
+            if (Letter(a) && Letter(b)) continue;
             bool same = Root(i) == Root(j);
             foreach (var (p, tangent) in Contacts(x, y))
             {
@@ -279,6 +282,7 @@ public static class Inspector
         return Dfm.Check(result, profile.Dfm, scale, ct);
     }
 
+    static bool Letter(Segment s) => s.Role == Role.Engrave && s.Owner.Layer == Marking.Layer;
     static Level Severity(Segment s) => s.Role == Role.Cut ? Level.Error : Level.Warning;
 
     // Use the same numerical tolerance as the endpoint graph for T-junctions.

@@ -3,6 +3,8 @@ Set-Location -LiteralPath $PSScriptRoot
 $target = Join-Path $PSScriptRoot 'dist/DXFDoctor'
 dotnet publish Desktop -c Release -m:1 -r win-x64 --self-contained true -p:UseSharedCompilation=false -p:DebugType=None -o $target
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
+dotnet publish Cli -c Release -m:1 -r win-x64 --self-contained true -p:UseSharedCompilation=false -p:DebugType=None -o $target
+if ($LASTEXITCODE -ne 0) { throw 'CLI publish failed' }
 
 $config = Get-Content -LiteralPath "$target/DXFDoctor.runtimeconfig.json" -Raw | ConvertFrom-Json
 $packages = Join-Path $HOME '.nuget/packages'

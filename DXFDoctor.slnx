@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="Core/Core.csproj" />
+  <Project Path="Cli/Cli.csproj" />
   <Project Path="Desktop/DXFDoctor.csproj" />
   <Project Path="Tests/Tests.csproj" />
   <Project Path="Bench/Bench.csproj" />

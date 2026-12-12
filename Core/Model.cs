@@ -10,7 +10,7 @@ public enum Level
 }
 public enum ActionKind
 {
-    None, Duplicate, Merge, Close, TrimReturn, Optimize
+    None, Duplicate, Merge, Close, TrimReturn, Optimize, Mark
 }
 public enum Status
 {
@@ -23,7 +23,7 @@ public record Profile(Dictionary<string, Role> Layers, double? UnitMm = null, do
     public string Name => "Лазерная резка";
     public int Version => 2;
     public DfmProfile? Dfm { get; init; }
-    public Role Of(string layer) => Layers.GetValueOrDefault(layer);
+    public Role Of(string layer) => Layers.GetValueOrDefault(layer, layer == Marking.Layer ? Role.Engrave : Role.Unassigned);
     public double? Scale(Document doc) => UnitMm ?? doc.UnitMm;
     public void Validate()
     {
@@ -89,6 +89,8 @@ public record Change(ActionKind Kind, string Rule, int[] Affected, int? Removed,
     public double? ToleranceMm { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? SavedSegments { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MarkInfo? Mark { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int[]? RemovedIds => Kind == ActionKind.Optimize && Affected.Length > 1 ? Affected[1..] : null;
 }

@@ -128,6 +128,7 @@ public partial class BatchWindow : Window
         PreviewBar.Visibility = planning ? Visibility.Visible : Visibility.Collapsed;
         SettingsBar.Visibility = Actions.Visibility = planning ? Visibility.Collapsed : Visibility.Visible;
         InputTools.IsEnabled = !planning;
+        MarkColumn.Visibility = rows.Any(i => i.MarkText != null) ? Visibility.Visible : Visibility.Collapsed;
         Table.Columns[0].Visibility = planning ? Visibility.Collapsed : Visibility.Visible;
         ExportColumn.Visibility = rows.Any(i => i.Output.Length != 0) ? Visibility.Visible : Visibility.Collapsed;
         DfmColumn.Visibility = DfmProblems.Visibility = rows.Any(i => i.Review?.Profile.Dfm != null)
@@ -332,7 +333,7 @@ public partial class BatchWindow : Window
     void LocateChange(object sender, SelectionChangedEventArgs e)
     {
         if (Changes.SelectedItem is not Change change || Active?.Check == null) return;
-        if (change.Kind == ActionKind.Optimize) { View.LocateChange(change); return; }
+        if (change.Kind is ActionKind.Optimize or ActionKind.Mark) { View.LocateChange(change); return; }
         var issue = Active.Check.Issues.FirstOrDefault(i => i.Fix == change.Kind &&
             i.Ids?.SequenceEqual(change.Affected) == true);
         if (issue != null) View.Locate(issue);
@@ -375,6 +376,12 @@ public partial class BatchWindow : Window
                 PriceWindow.Summary(pricing, estimate) + "\n";
         if (plan != null)
         {
+            if (plan.Changes[0].Kind == ActionKind.Mark)
+            {
+                Detail.Text = "Маркировка · просмотр";
+                DetailNotes.Text = plan.MarkSummary + "\nВыберите надпись для приближения.\n" + price;
+                return;
+            }
             if (plan.Changes[0].Kind == ActionKind.Optimize)
             {
                 Detail.Text = "Оптимизация · просмотр";
@@ -397,6 +404,12 @@ public partial class BatchWindow : Window
     }
 
     async void Clean(object sender, RoutedEventArgs e) => await Plan(false);
+    async void MarkClick(object sender, RoutedEventArgs e)
+    {
+        if (Marked.Length == 0) return;
+        var dialog = new MarkWindow(Marked[0].Path, Marked.Length) { Owner = this };
+        if (dialog.ShowDialog() == true) await Plan(false, marking: dialog.Choice);
+    }
     async void Trim(object sender, RoutedEventArgs e) => await Plan(true);
     async void OptimizeClick(object sender, RoutedEventArgs e)
     {
@@ -405,15 +418,21 @@ public partial class BatchWindow : Window
         var dialog = new OptimizeWindow(eligible.Length, eligible.Min(i => i.Review!.Profile.Budget)) { Owner = this };
         if (dialog.ShowDialog() == true) await Plan(false, dialog.Choice);
     }
-    internal Task Plan(bool returns, OptimizationOptions? optimization = null) => Run("Проверка исправлений", async (ct, progress) =>
+    internal Task Plan(bool returns, OptimizationOptions? optimization = null, Marking? marking = null) => Run("Проверка исправлений", async (ct, progress) =>
     {
         var items = Marked;
-        var plans = await Task.Run(() => Batch.Preview(items, returns, progress, ct, optimization), ct);
+        var plans = await Task.Run(() => marking != null ? Batch.PreviewMarks(items, marking, progress, ct)
+            : Batch.Preview(items, returns, progress, ct, optimization), ct);
         if (plans.Length == 0) return optimization != null ? "Нет подходящих участков для оптимизации. Файлы не изменены." :
             "Нет доступных исправлений. Проверьте назначение слоёв.";
         preview = plans;
         int count = plans.Count(p => p.Plan != null);
         ApplyButton.IsEnabled = count != 0;
+        if (marking != null)
+        {
+            PreviewTitle.Text = $"Маркировка · готово {count} из {items.Length} · пропущено {items.Length - count}";
+            return "Проверьте размещение в каждой строке. Применятся только успешно размещённые надписи.";
+        }
         PreviewTitle.Text = $"Предпросмотр · файлов к изменению {count} из {items.Length} · операций {plans.Sum(p => p.Plan?.Changes.Length ?? 0)}";
         if (optimization != null)
         {
@@ -433,10 +452,18 @@ public partial class BatchWindow : Window
     {
         var accepted = preview!.Where(p => p.Plan != null).ToArray();
         await Task.Run(() => Batch.Apply(accepted), ct);
+        int skipped = 0;
+        if (accepted.Any(p => p.Plan!.Changes[0].Mark != null))
+            foreach (var p in preview!.Where(p => p.Plan == null))
+            {
+                p.Item.Included = false;
+                skipped++;
+            }
         history.Push(accepted);
         preview = null;
         await Rematch(ct);
-        return $"Изменено файлов — {accepted.Length}. Для сохранения копий нажмите «Экспорт DXF».";
+        string excluded = skipped == 0 ? "" : $"Снята отметка с файлов без маркировки — {skipped}. ";
+        return $"Изменено файлов — {accepted.Length}. {excluded}Для сохранения копий нажмите «Экспорт DXF».";
     });
     async void Undo(object sender, RoutedEventArgs e)
     {

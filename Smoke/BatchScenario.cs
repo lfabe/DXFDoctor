@@ -80,6 +80,10 @@ static class BatchScenario
             if (items.Count(i => i.Included) != 3 || items.Where(i => i.Included).Any(i => !i.Ready))
                 throw new Exception("Unexpected DFM selection");
             Click(window.AllRows);
+            await window.Plan(false, marking: new("А-{n}"));
+            if (window.Table.Items.Count != 7 || !window.ApplyButton.IsEnabled) throw new Exception("Batch marks preview");
+            await window.Accept();
+            if (items.Any(i => i.Check!.Metrics.EngravingLengthMm is not > 0)) throw new Exception("Batch marks");
             var output = Path.Combine(source.FullName,"out");
             await window.ExportTo(output);
             if (Directory.GetFiles(output,"*.dxf").Length != 7 || items.Any(i => i.Changed))

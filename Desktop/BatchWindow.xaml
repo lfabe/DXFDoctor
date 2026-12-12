@@ -28,6 +28,7 @@
    <Border DockPanel.Dock="Top" Background="White" Padding="14,10">
     <DockPanel>
      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" x:Name="OutputTools">
+      <Button Content="Маркировка" Click="MarkClick" ToolTip="Нанести обозначения на отмеченные детали"/>
       <Button Name="PriceButton" Content="Стоимость" Click="ConfigurePrice" ToolTip="Установить тариф и тираж для отмеченных файлов"/>
       <Button Content="Сводка Excel" Click="SaveExcel" ToolTip="Создать XLSX по отмеченным строкам"/>
       <Button x:Name="ExportButton" Content="Экспорт DXF" Click="Export" Style="{StaticResource Primary}"/>
@@ -130,6 +131,7 @@
           </StackPanel>
          </DataTemplate></DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
+        <DataGridTextColumn x:Name="MarkColumn" Header="Маркировка" Binding="{Binding MarkText,TargetNullValue=—}" ElementStyle="{StaticResource CellText}" Width="155" Visibility="Collapsed"/>
         <DataGridTextColumn x:Name="QuantityColumn" Header="Тираж" Binding="{Binding Quantity,TargetNullValue=—}" ElementStyle="{StaticResource Number}" Width="64" Visibility="Collapsed"/>
         <DataGridTextColumn x:Name="CostColumn" Header="Сумма, ₽" Binding="{Binding Cost,StringFormat={}{0:N2},TargetNullValue=—}" ElementStyle="{StaticResource Number}" Width="118" Visibility="Collapsed"/>
         <DataGridTextColumn x:Name="DfmColumn" Header="DFM" Binding="{Binding DfmStatus}" ElementStyle="{StaticResource CellText}" Width="118" Visibility="Collapsed"/>
