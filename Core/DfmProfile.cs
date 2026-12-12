@@ -4,7 +4,7 @@ namespace Doctor;
 
 public sealed record DfmProfile(string Name, string Machine = "", Sheet? Stock = null,
     double Hole = 0, double Slot = 0, double Web = 0, double EdgeClearance = 0, double Angle = 0,
-    double MaxWidth = 0, double MaxHeight = 0, bool Rotate = true, double InsideRadius = 0, double Kerf = 0)
+    double MaxWidth = 0, double MaxHeight = 0, bool Rotate = true, double InsideRadius = 0, double Kerf = 0) : INamedPreset
 {
     public static DfmProfile Example => new("Пример · сталь 3 мм", "Демонстрация",
         new Sheet("Сталь", 7850, 3), 6, 4, 3, 3, 35, 1500, 3000, true, 1.5, .2);
@@ -22,19 +22,27 @@ public sealed record DfmProfile(string Name, string Machine = "", Sheet? Stock =
 }
 
 // Named presets are separate from per-document layer roles and unit overrides.
-public sealed class DfmLibrary(string file)
+public interface INamedPreset
 {
-    public DfmProfile[] Load()
+    string Name { get; }
+    void Validate();
+}
+
+public sealed class DfmLibrary(string file) : PresetLibrary<DfmProfile>(file);
+
+public class PresetLibrary<T>(string file) where T : class, INamedPreset
+{
+    public T[] Load()
     {
         if (!File.Exists(file)) return [];
-        var profiles = JsonSerializer.Deserialize<DfmProfile[]>(File.ReadAllBytes(file), Reports.Json)
-            ?? throw new InvalidDataException("Не удалось прочитать профили DFM.");
+        var profiles = JsonSerializer.Deserialize<T[]>(File.ReadAllBytes(file), Reports.Json)
+            ?? throw new InvalidDataException("Не удалось прочитать сохранённые настройки.");
         foreach (var p in profiles)
-            (p ?? throw new InvalidDataException("Пустой профиль DFM.")).Validate();
+            (p ?? throw new InvalidDataException("Пустой профиль.")).Validate();
         return profiles;
     }
 
-    public void Save(DfmProfile profile)
+    public void Save(T profile)
     {
         profile.Validate();
         Write(Load().Where(p => !StringComparer.OrdinalIgnoreCase.Equals(p.Name, profile.Name))
@@ -43,7 +51,7 @@ public sealed class DfmLibrary(string file)
 
     public void Delete(string name) => Write(Load().Where(p => !StringComparer.OrdinalIgnoreCase.Equals(p.Name, name)).ToArray());
 
-    void Write(DfmProfile[] profiles)
+    void Write(T[] profiles)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
         string tmp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";

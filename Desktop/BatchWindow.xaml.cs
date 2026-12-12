@@ -154,6 +154,18 @@ public partial class BatchWindow : Window
         AreaTotal.Text = (totals.Area with { Value = totals.Area.Value / 1e6 }).Display("м²", "0.######");
         MassTotal.Text = totals.Mass.Display("кг");
         PierceTotal.Text = totals.Pierces.Display("");
+        bool hasTariffs = rows.Any(i => i.Review?.Pricing != null);
+        MetricsGrid.Columns = hasTariffs ? 6 : 5;
+        CostPanel.Visibility = QuantityColumn.Visibility = CostColumn.Visibility = hasTariffs ? Visibility.Visible : Visibility.Collapsed;
+        PriceButton.IsEnabled = items.Any(i => i.Review != null);
+        if (hasTariffs)
+        {
+            var t = EstimateTotals.Of(items.Select(i => i.Estimate));
+            CostTitle.Text = t.Priced == t.Files ? $"СТОИМОСТЬ · {t.Quantity} ШТ." : $"УЧТЕНО {t.Priced} ИЗ {t.Files}";
+            CostTotal.Text = t.Total == null ? "—" : $"{t.Total:N2} ₽";
+            CostPanel.ToolTip = $"Оценка по тиражам. Учтено файлов {t.Priced} из {t.Files}. Геометрия в соседних итогах — по одному экземпляру." +
+                (t.MachineMinutes == null ? "" : $"\nВремя станка   {t.MachineMinutes:N3} мин · файлов {t.TimedFiles}");
+        }
         OutputTools.IsEnabled = items.Length > 0 && preview == null;
         ExportButton.IsEnabled = items.Any(i => i.Ready);
         int pending = items.Count(i => i.Pending);
@@ -226,6 +238,20 @@ public partial class BatchWindow : Window
         return profile == null ? $"DFM отключена для {items.Length} файлов. Материалы сохранены." :
             $"DFM · {profile.Name}    Файлов с замечаниями — {items.Count(HasDfmIssues)} из {items.Length}.";
     });
+    void ConfigurePrice(object sender, RoutedEventArgs e)
+    {
+        var dialog = new PriceWindow(Marked.Select(i => (i.Review, i.Pending)).ToArray()) { Owner = this };
+        if (dialog.ShowDialog() == true) ApplyPrice(dialog.Choice, dialog.Quantity);
+    }
+    internal void ApplyPrice(Tariff? tariff, int? quantity)
+    {
+        var items = Marked;
+        foreach (var item in items)
+            item.SetPricing(tariff == null ? null : new(tariff, quantity ?? item.Quantity ?? 1));
+        var t = EstimateTotals.Of(items.Select(i => i.Estimate));
+        Refresh(tariff == null ? "Тариф снят с отмеченных файлов." :
+            $"Тариф «{tariff.Name}» · рассчитано файлов {t.Priced} из {t.Files}. Стоимость учитывает тираж. Геометрия показана для одного экземпляра каждого файла.");
+    }
     void SetMaterial(object sender, RoutedEventArgs e)
     {
         if (Marked.Any(i => i.Review?.Profile.Dfm?.Stock != null))
@@ -245,8 +271,7 @@ public partial class BatchWindow : Window
             }
             sheet = new(m.Name, m.DensityKgM3, thickness);
         }
-        foreach (var row in Marked)
-            if (row.Review != null) row.Review.Sheet = sheet;
+        foreach (var row in Marked) row.SetSheet(sheet);
         Refresh(sheet == null ? "Материал снят с отмеченных файлов." : "Масса пересчитана для отмеченных файлов с известной площадью.");
     }
     async void Configure(object sender, RoutedEventArgs e)
@@ -344,20 +369,25 @@ public partial class BatchWindow : Window
         Problems.ItemsSource = View.Markers;
         Changes.ItemsSource = plan?.Changes;
         Detail.Text = item?.Error ?? proposal?.Summary ?? (item == null ? "Выберите строку" : $"{item.StatusText}    {item.Size} мм");
+        string price = "";
+        if (r?.Pricing is { } pricing && r.Estimate(rev, item!.Pending) is { } estimate)
+            price = (estimate.Amount is { } cost ? $"Тираж   {cost.Total:N2} ₽\n" : "") +
+                PriceWindow.Summary(pricing, estimate) + "\n";
         if (plan != null)
         {
             if (plan.Changes[0].Kind == ActionKind.Optimize)
             {
                 Detail.Text = "Оптимизация · просмотр";
-                DetailNotes.Text = plan.OptimizationSummary + "\nЖёлтые точки — убираемые вершины. Выберите участок для приближения.";
+                DetailNotes.Text = price + plan.OptimizationSummary + "\nЖёлтые точки — убираемые вершины. Выберите участок для приближения.";
                 return;
             }
-            DetailNotes.Text = $"Резка   {plan.Before.Check.Metrics.CutLengthMm:0.###} → {plan.After.Check.Metrics.CutLengthMm:0.###} мм\n" +
+            DetailNotes.Text = price + $"Резка   {plan.Before.Check.Metrics.CutLengthMm:0.###} → {plan.After.Check.Metrics.CutLengthMm:0.###} мм\n" +
                 "Выберите исправление, чтобы увидеть участок крупнее.";
             return;
         }
         DetailNotes.Text = item == null ? "" :
             (item.Pending ? "Предварительно · весь слой «0» учтён как резка.\n" : "") +
+            price +
             RelatedParts(item) +
             (r?.Profile.Dfm is { } dfm ? $"DFM · {dfm.Name} · {rev!.Check.DfmStatus}\n" : "") +
             (r?.Sheet == null ? "" : item.MaterialText + "\n") +

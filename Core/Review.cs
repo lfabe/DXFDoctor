@@ -19,6 +19,9 @@ public sealed record Preview(Revision Before, Revision After, Change[] Changes)
 public sealed class Review
 {
     public Sheet? Sheet { get; set; }
+    public Pricing? Pricing { get; set; }
+    public CostResult? Estimate(Revision? revision = null, bool pending = false)
+        => Pricing?.Calculate((revision ?? Current).Check, Profile.Scale(Document), Sheet, pending);
     public Document Document
     {
         get;
@@ -56,6 +59,7 @@ public sealed class Review
         Profile = source.Profile with { Dfm = profile };
         Profile.Validate();
         Sheet = profile?.Stock ?? source.Sheet;
+        Pricing = source.Pricing;
         var cache = new Dictionary<Revision, Revision>(ReferenceEqualityComparer.Instance);
         Revision Update(Revision revision)
         {
@@ -249,6 +253,14 @@ public static class Reports
             },
             review.Profile,
             EffectiveUnitMm = review.Profile.Scale(doc),
+            Estimate = review.Pricing == null ? null : new
+            {
+                Currency = "RUB",
+                review.Pricing.Tariff,
+                review.Pricing.Quantity,
+                Before = review.Estimate(review.Initial),
+                After = review.Estimate()
+            },
             Production = new
             {
                 review.Sheet,

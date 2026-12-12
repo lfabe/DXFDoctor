@@ -203,7 +203,7 @@ public partial class MainWindow : Window
         var profile = dialog.Choice!;
         await Run("Проверка по профилю…", async ct =>
         {
-            var next = await Task.Run(() => new Review(review.Document, profile, ct), ct);
+            var next = await Task.Run(() => new Review(review.Document, profile, ct) { Pricing = review.Pricing }, ct);
             ct.ThrowIfCancellationRequested();
             review = next;
             pendingCut = false;
@@ -222,6 +222,21 @@ public partial class MainWindow : Window
             }
             catch (IOException) { Alert("Профиль действует только в этом сеансе. Не удалось записать настройки."); }
         });
+    }
+    internal PriceWindow PriceDialog(PresetLibrary<Tariff>? library = null) => new([(review, pendingCut)], library) { Owner = this };
+    void ConfigurePrice(object sender, RoutedEventArgs e)
+    {
+        if (review == null || preview != null || stale) return;
+        var dialog = PriceDialog();
+        if (dialog.ShowDialog() == true && !stale)
+            ApplyPrice(dialog.Choice == null ? null : new Pricing(dialog.Choice, dialog.Quantity ?? 1));
+    }
+    internal void ApplyPrice(Pricing? pricing)
+    {
+        if (review == null || preview != null) return;
+        review.Pricing = pricing;
+        UpdateStock(review.Current);
+        PropertiesPanel.ScrollToTop();
     }
     async void ConfigureDfm(object sender, RoutedEventArgs e)
     {
@@ -405,6 +420,12 @@ public partial class MainWindow : Window
         DfmHint.Visibility = dfm == null ? Visibility.Collapsed : Visibility.Visible;
         DfmHint.Text = $"DFM · {dfm?.Name}\n{revision.Check.DfmStatus}";
         var data = ProductionStats.Calculate(revision.Check, View.ScaleMm, review.Sheet);
+        CostTotal.Visibility = CostNotes.Visibility = review.Pricing == null ? Visibility.Collapsed : Visibility.Visible;
+        if (review.Pricing is { } pricing && review.Estimate(revision, pendingCut) is { } estimate)
+        {
+            CostTotal.Text = estimate.Amount is { } cost ? $"Тираж   {cost.Total:N2} ₽" : "Стоимость   —";
+            CostNotes.Text = PriceWindow.Summary(pricing, estimate);
+        }
         var metrics = revision.Check.Metrics;
         static string Unit(double? n, string unit) => n is double value ? $"{value:0.###} {unit}" : "—";
         Mass.Text = "Масса   " + (data.MassKg is > 0 and < .001 ? Unit(data.MassKg * 1000, "г") : Unit(data.MassKg, "кг"));

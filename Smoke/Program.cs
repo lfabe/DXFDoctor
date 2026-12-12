@@ -154,6 +154,43 @@ class Program
                 if (w.Issues.Items.Count != 0)
                     throw new Exception("Unresolved issues");
                 Capture("final");
+                var tariffFile = Path.Combine(dir.FullName, $"test-tariffs-{Guid.NewGuid():N}.json");
+                var library = new PresetLibrary<Tariff>(tariffFile);
+                var pricing = w.PriceDialog(library);
+                pricing.ShowActivated = false;
+                pricing.Show();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                if (pricing.ApplyButton.IsEnabled) throw new Exception("No implicit prices");
+                var rate = Tariff.Example with { Material = MaterialBasis.Part, MarkupPercent = 10 };
+                pricing.ShowTariff(rate);
+                pricing.Copies.Text = "5";
+                Click(pricing.SavePreset);
+                var metrePrice = pricing.Amount.Text;
+                if (library.Load().Single() != rate || metrePrice == "—") throw new Exception("Tariff save or calculation failed");
+                Capture("price-metre",pricing);
+                pricing.Hourly.IsChecked = true;
+                pricing.PierceTime.Text = "0,8";
+                if (pricing.Read().Mode != PricingMode.MachineTime || pricing.Amount.Text == metrePrice)
+                    throw new Exception("Hourly calculation failed");
+                Capture("price-time", pricing);
+                var timedPrice = pricing.Amount.Text;
+                pricing.CutPrice.Text = "";
+                if (!pricing.ApplyButton.IsEnabled || pricing.Amount.Text != timedPrice)
+                    throw new Exception("An inactive rate affected machine time");
+                pricing.Copies.Text = "0";
+                if (pricing.ApplyButton.IsEnabled || pricing.Amount.Text != "—") throw new Exception("Invalid run accepted");
+                pricing.Close();
+                var reprice = w.PriceDialog(library);
+                reprice.ShowActivated = false;
+                reprice.Show();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                reprice.Presets.SelectedIndex = 0;
+                if (reprice.Read() != rate || reprice.Copies.Text != "1") throw new Exception("Tariff reload failed");
+                reprice.Close();
+                File.Delete(tariffFile);
+                w.ApplyPrice(new Pricing(rate, 5));
+                if (!w.CostTotal.Text.Contains(metrePrice)) throw new Exception("Estimate and main window disagree");
+                Capture("price");
                 var rules = DfmProfile.Example with { Name = "Учебный профиль", Hole = 16 };
                 var testPath = Path.Combine(dir.FullName, $"test-profiles-{Guid.NewGuid():N}.json");
                 var profiles = new DfmLibrary(testPath);
@@ -194,11 +231,13 @@ class Program
                 w.MaterialList.SelectedIndex = 3;
                 if (!w.Mass.Text.Contains($"{.118:0.###} кг")) throw new Exception("Aluminium mass");
                 w.ThicknessInput.Text = "0";
+                if (!w.CostTotal.Text.Contains("—")) throw new Exception("Stale material cost");
                 if (w.Mass.Text != "Масса   —") throw new Exception("Zero thickness");
                 w.ThicknessInput.Text = "1,5";
                 if (!w.Mass.Text.Contains($"{.059:0.###} кг")) throw new Exception("Thickness update");
                 w.MaterialList.SelectedIndex = 1;
                 w.ThicknessInput.Text = "3";
+                w.ApplyPrice(null);
                 Click(w.Ruler);
                 w.UpdateLayout();
                 w.View.Fit();

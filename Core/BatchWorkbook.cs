@@ -33,19 +33,21 @@ public static class BatchWorkbook
                 static XElement Part(string name, string type) => new(Types + "Override",
                     new XAttribute("PartName", "/xl/" + name),
                     new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml." + type + "+xml"));
+                bool priced = rows.Any(row => row.Review?.Pricing != null);
                 Write("[Content_Types].xml", new(Types + "Types",
                     new XElement(Types + "Default", new XAttribute("Extension", "rels"),
                         new XAttribute("ContentType", "application/vnd.openxmlformats-package.relationships+xml")),
                     Part("workbook.xml", "sheet.main"), Part("styles.xml", "styles"),
-                    Part("worksheets/sheet1.xml", "worksheet"), Part("worksheets/sheet2.xml", "worksheet")));
+                    Part("worksheets/sheet1.xml", "worksheet"), Part("worksheets/sheet2.xml", "worksheet"),
+                    priced ? Part("worksheets/sheet3.xml", "worksheet") : null));
                 Write("_rels/.rels", new(Package + "Relationships", Link(1, "officeDocument", "xl/workbook.xml")));
                 Write("xl/_rels/workbook.xml.rels", new(Package + "Relationships",
                     Link(1, "worksheet", "worksheets/sheet1.xml"), Link(2, "worksheet", "worksheets/sheet2.xml"),
-                    Link(3, "styles", "styles.xml")));
+                    Link(3, "styles", "styles.xml"), priced ? Link(4, "worksheet", "worksheets/sheet3.xml") : null));
                 Write("xl/workbook.xml", new(S + "workbook", new XAttribute(XNamespace.Xmlns + "r", Rel),
-                    new XElement(S + "sheets", new[] { "Детали", "Сводка" }.Select((title, i) =>
+                    new XElement(S + "sheets", new[] { "Детали", "Сводка", "Стоимость" }.Take(priced ? 3 : 2).Select((title, i) =>
                         new XElement(S + "sheet", new XAttribute("name", title), new XAttribute("sheetId", i + 1),
-                            new XAttribute(Rel + "id", $"rId{i + 1}"))))));
+                            new XAttribute(Rel + "id", $"rId{(i == 2 ? 4 : i + 1)}"))))));
                 Write("xl/styles.xml", XElement.Parse($"""
                     <styleSheet xmlns="{S}">
                       <numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.000"/></numFmts>
@@ -53,10 +55,11 @@ public static class BatchWorkbook
                       <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF00776E"/></patternFill></fill></fills>
                       <borders count="1"><border/></borders>
                       <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-                      <cellXfs count="3">
+                      <cellXfs count="4">
                         <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
                         <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
                         <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+                        <xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
                       </cellXfs>
                       <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
                     </styleSheet>
@@ -84,7 +87,7 @@ public static class BatchWorkbook
                 Write("xl/worksheets/sheet1.xml", Sheet(details, [40,20,18,26,17,17,18,20,21,14,12,30,17,22,16,14,60,65,65,32,24,21,70,16,26,44], true));
                 var totals = BatchTotals.Of(rows);
                 object?[] Total(string label, BatchSum s) => [label, s.Value, s.Known, rows.Count];
-                Write("xl/worksheets/sheet2.xml", Sheet([
+                List<object?[]> summary = [
                     ["Показатель", "Значение", "Учтено файлов", "Всего файлов"],
                     Total("Длина резки, мм", totals.Length), Total("Площадь, мм²", totals.Area),
                     Total("Масса, кг", totals.Mass), Total("Врезки (оценка)", totals.Pierces),
@@ -95,12 +98,57 @@ public static class BatchWorkbook
                     ["Убрано сегментов оптимизацией", rows.Sum(r => r.Review?.Current.State.Changes.Sum(c => c.SavedSegments))],
                     ["Каждый файл учтён отдельно. А и Б — зеркальные варианты одной группы."],
                     ["Пропуски исключены из сумм. Длина включает геометрию с ошибками."]
-                ], [35,24,21,21], false));
+                ];
+                if (priced)
+                {
+                    var estimate = EstimateTotals.Of(rows.Select(row => row.Estimate));
+                    summary.Add(["Стоимость тиражей, ₽", estimate.Total, estimate.Priced, estimate.Files]);
+                    summary.Add(["Экземпляры в расчёте", estimate.Quantity, estimate.Priced, estimate.Files]);
+                    summary.Add(["Время станка, мин", (double?)estimate.MachineMinutes, estimate.TimedFiles, estimate.Files]);
+                    summary.Add(["Стоимость и время учитывают тираж. Показатели геометрии выше — по одному экземпляру файла."]);
+                    if (estimate.Priced < estimate.Files) summary.Add(["Неполный расчёт. Причины пропусков приведены на листе «Стоимость»."]);
+                    Write("xl/worksheets/sheet3.xml", EstimateSheet(rows, ct));
+                }
+                Write("xl/worksheets/sheet2.xml", Sheet(summary, [35,24,21,21], false));
             }
             ct.ThrowIfCancellationRequested();
             File.Move(tmp, path);
         }
         finally { File.Delete(tmp); }
+    }
+
+    static XElement EstimateSheet(IReadOnlyList<BatchItem> rows, CancellationToken ct)
+    {
+        List<object?[]> prices = [
+            ["Файл", "Тариф", "Метод", "Тираж", "За шт., ₽", "Сумма, ₽", "Время, мин", "Резка, ₽", "Гравировка, ₽",
+             "Врезки, ₽", "Материал, ₽", "Подготовка, ₽", "Наценка, ₽", "До минимума, ₽", "База материала",
+             "Учтено, кг", "₽/кг", "Резка, ₽/м", "Гравировка, ₽/м", "₽/врезку", "₽/час", "Резка, мм/мин",
+             "Гравировка, мм/мин", "Секунд/врезку", "Наценка, %", "Минимум, ₽", "Статус"]
+        ];
+        foreach (var row in rows)
+        {
+            ct.ThrowIfCancellationRequested();
+            var t = row.Review?.Pricing?.Tariff;
+            var result = row.Estimate;
+            var cost = result?.Amount;
+            bool metre = t?.Mode == PricingMode.PerMetre;
+            prices.Add([row.Name, t?.Name, t?.ModeLabel(), row.Quantity, cost?.UnitPrice, cost?.Total,
+                (double?)cost?.MachineMinutes, cost?.Cutting, cost?.Engraving, cost?.Piercing, cost?.Material,
+                cost?.Setup, cost?.Markup, cost?.MinimumExtra, t?.MaterialLabel(), (double?)cost?.ChargedKg,
+                t?.Material == MaterialBasis.None ? null : t?.PerKg, metre ? t?.CutPerMetre : null,
+                metre ? t?.EngravePerMetre : null, metre ? t?.PerPierce : null, metre ? null : t?.HourlyRate,
+                metre ? null : t?.CutMmPerMinute, metre ? null : t?.EngraveMmPerMinute, metre ? null : t?.PierceSeconds,
+                t?.MarkupPercent, t?.Minimum, row.Error ?? result?.Reason ?? (cost == null ? "Тариф не задан" : "Рассчитано")]);
+        }
+        return Sheet(prices, [40,32,18,12,18,19,16,18,18,16,18,18,16,18,26,16,14,16,20,14,14,20,24,17,14,17,58], true);
+    }
+
+    static string Column(int index)
+    {
+        string name = "";
+        for (int n = index + 1; n > 0; n = (n - 1) / 26)
+            name = (char)('A' + (n - 1) % 26) + name;
+        return name;
     }
 
     static XElement Sheet(List<object?[]> rows, int[] widths, bool filter)
@@ -114,8 +162,8 @@ public static class BatchWorkbook
             {
                 var value = rows[i][j];
                 if (value == null) continue;
-                var cell = new XElement(S + "c", new XAttribute("r", $"{(char)('A' + j)}{i + 1}"),
-                    new XAttribute("s", i == 0 ? 1 : value is double && j != 25 ? 2 : 0));
+                var cell = new XElement(S + "c", new XAttribute("r", $"{Column(j)}{i + 1}"),
+                    new XAttribute("s", i == 0 ? 1 : value is decimal && j < 14 ? 3 : value is double && j != 25 ? 2 : 0));
                 if (value is string text)
                 {
                     var safe = new string(text.Where(XmlConvert.IsXmlChar).Take(32767).ToArray());
@@ -131,6 +179,6 @@ public static class BatchWorkbook
                 new XAttribute("topLeftCell", "A2"), new XAttribute("activePane", "bottomLeft"), new XAttribute("state", "frozen")))),
             new XElement(S + "cols", widths.Select((w, i) => new XElement(S + "col", new XAttribute("min", i + 1),
                 new XAttribute("max", i + 1), new XAttribute("width", w), new XAttribute("customWidth", 1)))), data,
-            filter ? new XElement(S + "autoFilter", new XAttribute("ref", $"A1:{(char)('A' + widths.Length - 1)}{rows.Count}")) : null);
+            filter ? new XElement(S + "autoFilter", new XAttribute("ref", $"A1:{Column(widths.Length - 1)}{rows.Count}")) : null);
     }
 }

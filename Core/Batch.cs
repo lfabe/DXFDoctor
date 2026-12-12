@@ -24,6 +24,22 @@ public sealed class BatchItem
     public double? Length => Check is { Incomplete: false } check ? check.Metrics.CutLengthMm : null;
     public double? Area => Check?.Metrics.CutAreaMm2;
     public double? Mass => Stats?.MassKg;
+    public CostResult? Estimate => Review?.Estimate(pending: Pending);
+    public decimal? Cost => Estimate?.Amount?.Total;
+    public int? Quantity => Review?.Pricing?.Quantity;
+    public void SetSheet(Sheet? sheet)
+    {
+        if (Review == null || Review.Profile.Dfm?.Stock != null) return;
+        Review.Sheet = sheet;
+        Output = "";
+    }
+    public void SetPricing(Pricing? pricing)
+    {
+        if (Review == null) return;
+        pricing?.Validate();
+        Review.Pricing = pricing;
+        Output = "";
+    }
     public int? Pierces => Stats?.EstimatedPierces;
     public string Size => Stats is { WidthMm: double w, HeightMm: double h } ? $"{w:0.##} × {h:0.##}" : "—";
     public string StatusText => Check?.Status switch
@@ -62,6 +78,7 @@ public sealed class BatchItem
     {
         if (next.Document != Review?.Document) throw new ArgumentException("Другой исходник.");
         next.Sheet = next.Profile.Dfm?.Stock ?? Review.Sheet;
+        next.Pricing = Review.Pricing;
         Review = next;
         Pending = false;
         Saved = null;

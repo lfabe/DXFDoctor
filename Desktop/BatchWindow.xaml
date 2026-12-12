@@ -28,6 +28,7 @@
    <Border DockPanel.Dock="Top" Background="White" Padding="14,10">
     <DockPanel>
      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" x:Name="OutputTools">
+      <Button Name="PriceButton" Content="Стоимость" Click="ConfigurePrice" ToolTip="Установить тариф и тираж для отмеченных файлов"/>
       <Button Content="Сводка Excel" Click="SaveExcel" ToolTip="Создать XLSX по отмеченным строкам"/>
       <Button x:Name="ExportButton" Content="Экспорт DXF" Click="Export" Style="{StaticResource Primary}"/>
      </StackPanel>
@@ -40,12 +41,18 @@
     </DockPanel>
    </Border>
    <Border DockPanel.Dock="Top" Background="#102234" Padding="20,13" ToolTip="Итоги для отмеченных файлов. В скобках указано, сколько файлов вошло в неполную сумму.">
-    <UniformGrid Columns="5">
+    <UniformGrid Name="MetricsGrid" Columns="5">
      <StackPanel><TextBlock Style="{StaticResource Caption}" Text="ОТМЕЧЕНО"/><TextBlock x:Name="SelectedCount" Style="{StaticResource Metric}" Foreground="#64E5D1"/></StackPanel>
      <StackPanel><TextBlock Style="{StaticResource Caption}" Text="ДЛИНА РЕЗКИ"/><TextBlock x:Name="CutTotal" Style="{StaticResource Metric}"/></StackPanel>
      <StackPanel><TextBlock Style="{StaticResource Caption}" Text="ПЛОЩАДЬ ДЕТАЛЕЙ"/><TextBlock x:Name="AreaTotal" Style="{StaticResource Metric}"/></StackPanel>
      <StackPanel><TextBlock Style="{StaticResource Caption}" Text="МАССА"/><TextBlock x:Name="MassTotal" Style="{StaticResource Metric}"/></StackPanel>
      <StackPanel><TextBlock Style="{StaticResource Caption}" Text="ВРЕЗКИ · ОЦЕНКА"/><TextBlock x:Name="PierceTotal" Style="{StaticResource Metric}"/></StackPanel>
+     <StackPanel Name="CostPanel" Visibility="Collapsed">
+      <TextBlock Name="CostTitle" Style="{StaticResource Caption}"/>
+      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Height="28">
+       <TextBlock Name="CostTotal" Style="{StaticResource Metric}" Foreground="#64E5D1"/>
+      </Viewbox>
+     </StackPanel>
     </UniformGrid>
    </Border>
    <Border DockPanel.Dock="Bottom" Padding="14,8" Background="White">
@@ -123,6 +130,8 @@
           </StackPanel>
          </DataTemplate></DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
+        <DataGridTextColumn x:Name="QuantityColumn" Header="Тираж" Binding="{Binding Quantity,TargetNullValue=—}" ElementStyle="{StaticResource Number}" Width="64" Visibility="Collapsed"/>
+        <DataGridTextColumn x:Name="CostColumn" Header="Сумма, ₽" Binding="{Binding Cost,StringFormat={}{0:N2},TargetNullValue=—}" ElementStyle="{StaticResource Number}" Width="118" Visibility="Collapsed"/>
         <DataGridTextColumn x:Name="DfmColumn" Header="DFM" Binding="{Binding DfmStatus}" ElementStyle="{StaticResource CellText}" Width="118" Visibility="Collapsed"/>
         <DataGridTemplateColumn Header="Проверка" Width="130" SortMemberPath="StatusText">
          <DataGridTemplateColumn.CellTemplate><DataTemplate>

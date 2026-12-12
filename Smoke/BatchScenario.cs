@@ -59,12 +59,19 @@ static class BatchScenario
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(image));
             using (var file = File.Create("artifacts/batch.png")) encoder.Save(file);
+            window.ApplyPrice(Tariff.Example,2);
+            if (!window.CostTitle.Text.Contains("6 ИЗ 7") || items.Count(i=>i.Cost!=null)!=6)
+                throw new Exception("Incorrect partial cost");
 
             await window.Plan(false);
             if (!window.ApplyButton.IsEnabled || window.Table.Items.Count != 1) throw new Exception("Missing cleanup preview");
             await window.Accept();
+            if (!window.CostTitle.Text.Contains("14 ШТ.")) throw new Exception("Stale batch total after repair");
             if (items.Any(i => !i.Ready)) throw new Exception("Batch repair failed");
             Click(window.MatchButton);
+            window.ApplyPrice(Tariff.Example with { Mode = PricingMode.MachineTime }, 4);
+            if (items.Count(i=>i.Quantity == 4) != 3 || items.Count(i=>i.Quantity == 2) != 4)
+                throw new Exception("Incorrect pricing scope");
             await window.ApplyDfm(DfmProfile.Example with { Hole = 21 });
             if (items.Count(i => i.Review?.Profile.Dfm != null) != 3 || !window.UndoButton.IsEnabled)
                 throw new Exception("DFM should apply only to selected files and preserve undo");

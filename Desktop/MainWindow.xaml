@@ -9,7 +9,7 @@
   <DockPanel x:Name="Shell">
    <Border DockPanel.Dock="Top" Background="White" Padding="16,10" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1">
     <DockPanel LastChildFill="False">
-     <StackPanel Orientation="Horizontal" Margin="0,0,22,0" VerticalAlignment="Center">
+     <StackPanel Orientation="Horizontal" Margin="0,0,10,0" VerticalAlignment="Center">
       <Image Width="32" Height="32" Source="{StaticResource DoctorMark}"/>
       <TextBlock Text="DXF Doctor" FontWeight="Bold" FontSize="20" Margin="10,0,0,1" VerticalAlignment="Center"/>
      </StackPanel>
@@ -19,6 +19,7 @@
       <Button Content="_Проверить" Click="Recheck" ToolTip="F5"/>
       <Button Content="Профиль" Click="Configure" ToolTip="Единицы, роли слоёв и допуски"/>
       <Button Content="DFM" Click="ConfigureDfm" ToolTip="Технологичность, станок и материал"/>
+      <Button Content="Стоимость" Click="ConfigurePrice" Padding="10,8" ToolTip="Оценить стоимость изготовления и время станка"/>
       <Button x:Name="Undo" Margin="14,2,2,2" FontFamily="Segoe MDL2 Assets" FontSize="17" Content="&#xE7A7;" Click="UndoClick" ToolTip="Отменить · Ctrl+Z"/>
       <Button x:Name="Redo" FontFamily="Segoe MDL2 Assets" FontSize="17" Content="&#xE7A6;" Click="RedoClick" ToolTip="Повторить · Ctrl+Y"/>
      </StackPanel>
@@ -151,6 +152,8 @@
           <TextBlock x:Name="CutLength" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource Teal}"
                      ToolTip="Сумма длин на слоях резки. Дубликаты и наложения учитываются до очистки."/>
           <TextBlock x:Name="Mass" Margin="0,3,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource Teal}"/>
+          <TextBlock Name="CostTotal" Margin="0,4,0,0" TextWrapping="Wrap" FontWeight="Bold" Foreground="{StaticResource Teal}"/>
+          <TextBlock Name="CostNotes" Margin="0,3,0,0" Style="{StaticResource Muted}"/>
          </StackPanel>
         </Border>
         <ItemsControl x:Name="Indicators" FontSize="13">
