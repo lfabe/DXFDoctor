@@ -64,21 +64,24 @@ public static class BatchWorkbook
                 var details = new List<object?[]> {
                     new object[] { "Файл", "Проверка", "Совпадение", "Слой 0", "Ширина, мм", "Высота, мм", "Резка, мм",
                         "Гравировка, мм", "Площадь, мм²", "Отверстия", "Врезки", "Материал", "Толщина, мм", "Плотность, кг/м³",
-                        "Масса, кг", "Изменения", "Замечания", "Исходный путь", "Экспорт", "Профиль DFM", "Оборудование", "DFM", "Предупреждения DFM" }
+                        "Масса, кг", "Изменения", "Замечания", "Исходный путь", "Экспорт", "Профиль DFM", "Оборудование", "DFM", "Предупреждения DFM",
+                        "Сегменты", "Убрано оптимизацией", "Макс. отклонение при оптимизации, мм" }
                 };
                 foreach (var item in rows)
                 {
                     ct.ThrowIfCancellationRequested();
                     var data = item.Stats;
                     var sheet = item.Review?.Sheet;
+                    var optimized = item.Review?.Current.State.Changes.Where(c => c.Kind == ActionKind.Optimize).ToArray();
                     details.Add([item.Name, item.StatusText, item.Match, item.Pending ? "Резка (предварительно)" : null,
                         data?.WidthMm, data?.HeightMm, item.Length, item.Check?.Metrics.EngravingLengthMm, item.Area,
                         item.Check?.Metrics.Holes, item.Pierces, sheet?.Material, sheet?.ThicknessMm, sheet?.DensityKgM3,
                         item.Mass, item.Review?.Current.State.Changes.Length, item.Notes, item.Path, item.Output,
                         item.Review?.Profile.Dfm?.Name, item.Review?.Profile.Dfm?.Machine, item.DfmStatus,
-                        string.Join("\n", item.Check?.Issues.Where(i => i.IsDfm).Select(i => $"{i.Code} {i.Text} {i.Measurement}") ?? [])]);
+                        string.Join("\n", item.Check?.Issues.Where(i => i.IsDfm).Select(i => $"{i.Code} {i.Text} {i.Measurement}") ?? []),
+                        item.Check?.Metrics.Segments, optimized?.Sum(c => c.SavedSegments), optimized?.Max(c => (double?)c.DeviationMm)]);
                 }
-                Write("xl/worksheets/sheet1.xml", Sheet(details, [40,20,18,26,17,17,18,20,21,14,12,30,17,22,16,14,60,65,65,32,24,21,70], true));
+                Write("xl/worksheets/sheet1.xml", Sheet(details, [40,20,18,26,17,17,18,20,21,14,12,30,17,22,16,14,60,65,65,32,24,21,70,16,26,44], true));
                 var totals = BatchTotals.Of(rows);
                 object?[] Total(string label, BatchSum s) => [label, s.Value, s.Known, rows.Count];
                 Write("xl/worksheets/sheet2.xml", Sheet([
@@ -89,6 +92,7 @@ public static class BatchWorkbook
                     ["Готовы к экспорту", rows.Count(r => r.Ready)],
                     ["Проверка DFM включена", rows.Count(r => r.Review?.Profile.Dfm != null)],
                     ["Файлы с замечаниями DFM", rows.Count(r => r.Check?.Issues.Any(i => i.IsDfm) == true)],
+                    ["Убрано сегментов оптимизацией", rows.Sum(r => r.Review?.Current.State.Changes.Sum(c => c.SavedSegments))],
                     ["Каждый файл учтён отдельно. А и Б — зеркальные варианты одной группы."],
                     ["Пропуски исключены из сумм. Длина включает геометрию с ошибками."]
                 ], [35,24,21,21], false));
@@ -111,7 +115,7 @@ public static class BatchWorkbook
                 var value = rows[i][j];
                 if (value == null) continue;
                 var cell = new XElement(S + "c", new XAttribute("r", $"{(char)('A' + j)}{i + 1}"),
-                    new XAttribute("s", i == 0 ? 1 : value is double ? 2 : 0));
+                    new XAttribute("s", i == 0 ? 1 : value is double && j != 25 ? 2 : 0));
                 if (value is string text)
                 {
                     var safe = new string(text.Where(XmlConvert.IsXmlChar).Take(32767).ToArray());

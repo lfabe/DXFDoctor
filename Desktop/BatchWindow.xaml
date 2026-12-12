@@ -89,6 +89,7 @@
       <Button Name="DfmProblems" Click="SelectDfm" Visibility="Collapsed" ToolTip="Отметить файлы с замечаниями DFM"/>
       <Button Name="CleanButton" Content="Очистка" Click="Clean" Margin="14,2,2,2" ToolTip="Предпросмотр точных дубликатов и наложений"/>
       <Button Name="ReturnsButton" Content="Возвраты" Click="Trim" ToolTip="Предпросмотр удаления возвратов"/>
+      <Button Name="OptimizeButton" Content="Оптимизация…" Click="OptimizeClick" ToolTip="Проверить замкнутые контуры отмеченных файлов"/>
       <Button Name="UndoButton" Content="Отменить" Click="Undo" ToolTip="Отменить последнее пакетное исправление"/>
      </WrapPanel>
      <TextBlock DockPanel.Dock="Bottom" Margin="12,9" Name="Legend" Style="{StaticResource Muted}"/>

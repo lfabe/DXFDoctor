@@ -5,7 +5,16 @@ using System.Text.Encodings.Web;
 namespace Doctor;
 
 public sealed record Revision(State State, Result Check);
-public sealed record Preview(Revision Before, Revision After, Change[] Changes);
+public sealed record Preview(Revision Before, Revision After, Change[] Changes)
+{
+    public string OptimizationSummary =>
+        $"Сегменты   {Before.Check.Metrics.Segments} → {After.Check.Metrics.Segments}\n" +
+        $"Резка   {Before.Check.Metrics.CutLengthMm:0.####} → {After.Check.Metrics.CutLengthMm:0.####} мм\n" +
+        $"Площадь   {Before.Check.Metrics.CutAreaMm2:0.####} → {After.Check.Metrics.CutAreaMm2:0.####} мм²\n" +
+        $"Допуск   {Changes[0].ToleranceMm:G8} мм\n" +
+        $"Макс. отклонение   {Changes.Max(c => c.DeviationMm):G8} мм\n" +
+        $"Замечания   {Before.Check.Issues.Length} → {After.Check.Issues.Length}";
+}
 
 public sealed class Review
 {
@@ -88,6 +97,8 @@ public sealed class Review
         PrepareCore(single, single?.Fix == ActionKind.TrimReturn, ct);
 
     public Preview PrepareReturns(CancellationToken ct = default) => PrepareCore(null, true, ct);
+    public Preview? Optimize(OptimizationOptions options, CancellationToken ct = default)
+        => Optimizer.Prepare(this, options, ct);
 
     Preview PrepareCore(Issue? single, bool trimReturns, CancellationToken ct)
     {

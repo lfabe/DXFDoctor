@@ -142,6 +142,27 @@ public class BatchTests : IDisposable
     }
 
     [Fact]
+    public void OptimizationPreviewsOnlyEligibleFilesAndPreservesDfmAndUndo()
+    {
+        string vertex = Body.Replace("90 4", "90 5").Replace("10 10 20 0", "10 5 20 0 10 10 20 0");
+        var rows = Batch.Load([Drawing("segments",vertex), Drawing("unchanged",Body),
+            Drawing("broken", Circle+" "+Circle)], new Profile(new()) { Dfm = DfmProfile.Example });
+        Assert.Empty(Batch.Preview(rows,false,optimization:new()));
+        foreach (var row in rows) row.ConfirmCut();
+        var plans = Batch.Preview(rows,false,optimization:new());
+        var target = Assert.Single(plans).Item;
+        Assert.False(target.Changed);
+        Batch.Apply(plans);
+        Assert.True(target.Changed);
+        Assert.Equal(5,target.Check!.Metrics.Segments);
+        Assert.Contains(target.Check.Issues, i => i.Code == "DFM-001");
+        Assert.Equal(2,Batch.Export(rows,FileIn("out")));
+        Assert.Throws<InvalidOperationException>(() => Batch.Apply(plans));
+        target.Undo();
+        Assert.Equal(6,target.Check.Metrics.Segments);
+    }
+
+    [Fact]
     public void CancellationStopsBeforeWriting()
     {
         var rows = Batch.Load([Drawing("a",Circle)],Cut);

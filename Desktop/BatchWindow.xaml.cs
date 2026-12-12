@@ -163,6 +163,7 @@ public partial class BatchWindow : Window
             x.Fix == ActionKind.TrimReturn : x.Fix is ActionKind.Duplicate or ActionKind.Merge) == true;
         ReturnsButton.IsEnabled = items.Any(i => CanFix(i, true));
         CleanButton.IsEnabled = items.Any(i => CanFix(i, false));
+        OptimizeButton.IsEnabled = items.Any(i => i.Ready && i.Check?.Metrics.Nesting != null);
         UndoButton.IsEnabled = history.Count != 0;
         int matches = rows.Count(i => i.Match.Length > 0);
         MatchButton.Content = $"Сходные ({matches})";
@@ -306,6 +307,7 @@ public partial class BatchWindow : Window
     void LocateChange(object sender, SelectionChangedEventArgs e)
     {
         if (Changes.SelectedItem is not Change change || Active?.Check == null) return;
+        if (change.Kind == ActionKind.Optimize) { View.LocateChange(change); return; }
         var issue = Active.Check.Issues.FirstOrDefault(i => i.Fix == change.Kind &&
             i.Ids?.SequenceEqual(change.Affected) == true);
         if (issue != null) View.Locate(issue);
@@ -335,6 +337,7 @@ public partial class BatchWindow : Window
         View.Markers = rev?.Check.Issues ?? [];
         var affected = plan?.Changes.SelectMany(c => c.Affected).ToHashSet();
         View.Ghost = plan == null ? [] : plan.Before.State.Entities.Where(o => affected!.Contains(o.Id)).ToArray();
+        View.MarkOptimization(plan);
         View.Selected = affected?.ToArray() ?? [];
         View.ReturnMarkers = plan?.Changes.Where(c => c.Kind == ActionKind.TrimReturn).Select(c => c.To!.Value).ToArray() ?? [];
         View.Fit();
@@ -343,6 +346,12 @@ public partial class BatchWindow : Window
         Detail.Text = item?.Error ?? proposal?.Summary ?? (item == null ? "Выберите строку" : $"{item.StatusText}    {item.Size} мм");
         if (plan != null)
         {
+            if (plan.Changes[0].Kind == ActionKind.Optimize)
+            {
+                Detail.Text = "Оптимизация · просмотр";
+                DetailNotes.Text = plan.OptimizationSummary + "\nЖёлтые точки — убираемые вершины. Выберите участок для приближения.";
+                return;
+            }
             DetailNotes.Text = $"Резка   {plan.Before.Check.Metrics.CutLengthMm:0.###} → {plan.After.Check.Metrics.CutLengthMm:0.###} мм\n" +
                 "Выберите исправление, чтобы увидеть участок крупнее.";
             return;
@@ -359,15 +368,29 @@ public partial class BatchWindow : Window
 
     async void Clean(object sender, RoutedEventArgs e) => await Plan(false);
     async void Trim(object sender, RoutedEventArgs e) => await Plan(true);
-    internal Task Plan(bool returns) => Run("Проверка исправлений", async (ct, progress) =>
+    async void OptimizeClick(object sender, RoutedEventArgs e)
+    {
+        var eligible = Marked.Where(i => i.Ready && i.Check?.Metrics.Nesting != null).ToArray();
+        if (eligible.Length == 0) return;
+        var dialog = new OptimizeWindow(eligible.Length, eligible.Min(i => i.Review!.Profile.Budget)) { Owner = this };
+        if (dialog.ShowDialog() == true) await Plan(false, dialog.Choice);
+    }
+    internal Task Plan(bool returns, OptimizationOptions? optimization = null) => Run("Проверка исправлений", async (ct, progress) =>
     {
         var items = Marked;
-        var plans = await Task.Run(() => Batch.Preview(items, returns, progress, ct), ct);
-        if (plans.Length == 0) return "Нет доступных исправлений. Проверьте назначение слоёв.";
+        var plans = await Task.Run(() => Batch.Preview(items, returns, progress, ct, optimization), ct);
+        if (plans.Length == 0) return optimization != null ? "Нет подходящих участков для оптимизации. Файлы не изменены." :
+            "Нет доступных исправлений. Проверьте назначение слоёв.";
         preview = plans;
         int count = plans.Count(p => p.Plan != null);
         ApplyButton.IsEnabled = count != 0;
         PreviewTitle.Text = $"Предпросмотр · файлов к изменению {count} из {items.Length} · операций {plans.Sum(p => p.Plan?.Changes.Length ?? 0)}";
+        if (optimization != null)
+        {
+            var changes = plans.SelectMany(p => p.Plan?.Changes ?? []).ToArray();
+            PreviewTitle.Text = $"Оптимизация · файлов {count} из {items.Length} · сегментов к удалению {changes.Sum(c => c.SavedSegments)}" +
+                $" · макс. отклонение {changes.Select(c => c.DeviationMm).DefaultIfEmpty().Max():G8} мм";
+        }
         return "Проверьте каждый предложенный результат. Исходная геометрия показана пунктиром. Изменения применятся в памяти.";
     });
     void Discard(object sender, RoutedEventArgs e)

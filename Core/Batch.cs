@@ -136,20 +136,22 @@ public static class Batch
     }
 
     public static BatchProposal[] Preview(IEnumerable<BatchItem> rows, bool returns,
-        IProgress<string>? progress = null, CancellationToken ct = default)
+        IProgress<string>? progress = null, CancellationToken ct = default, OptimizationOptions? optimization = null)
     {
         var plans = new List<BatchProposal>();
         foreach (var item in rows.Distinct())
         {
             ct.ThrowIfCancellationRequested();
             if (item.Pending || item.Review is not { } r || r.Current.Check.Incomplete) continue;
-            if (!r.Current.Check.Issues.Any(i => returns ? i.Fix == ActionKind.TrimReturn :
+            if (optimization != null && r.Current.Check.Metrics.Nesting == null) continue;
+            if (optimization == null && !r.Current.Check.Issues.Any(i => returns ? i.Fix == ActionKind.TrimReturn :
                 i.Fix is ActionKind.Duplicate or ActionKind.Merge)) continue;
             progress?.Report(item.Name);
             try
             {
                 Dxf.VerifySource(r.Document);
-                plans.Add(new(item, returns ? r.PrepareReturns(ct) : r.Prepare(null, ct), null));
+                var plan = optimization != null ? r.Optimize(optimization, ct) : returns ? r.PrepareReturns(ct) : r.Prepare(null, ct);
+                if (plan != null) plans.Add(new(item, plan, null));
             }
             catch (Exception e) when (FileProblem(e)) { plans.Add(new(item, null, e.Message)); }
         }

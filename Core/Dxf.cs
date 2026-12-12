@@ -321,6 +321,12 @@ public static class Dxf
             }
             else if (old != current)
             {
+                if (old.Editable && current.Replacement is string replacement)
+                {
+                    result.Append(doc.Source, cursor, doc.Tags[old.Start].Offset - cursor).Append(replacement);
+                    cursor = doc.Tags[old.End].Offset;
+                    continue;
+                }
                 if (!old.Editable || old.Type != "LINE")
                     throw new InvalidOperationException("Изменён защищённый объект.");
                 var e = current.Edges.Single();

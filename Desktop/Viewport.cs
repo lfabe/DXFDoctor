@@ -22,6 +22,16 @@ public sealed partial class Viewport : FrameworkElement
     public P? StartMeasure { get; private set; }
     public P? EndMeasure { get; private set; }
     public Entity[] Ghost = [];
+    public P[] RemovedVertices = [];
+    internal void MarkOptimization(Preview? plan)
+    {
+        RemovedVertices = [];
+        if (plan?.Changes.FirstOrDefault()?.Kind != ActionKind.Optimize) return;
+        var ids = plan.Changes.SelectMany(c => c.Affected).ToHashSet();
+        static IEnumerable<P> Endpoints(IEnumerable<Entity> entities) => entities.SelectMany(o => o.Edges)
+            .Where(e => !e.Circle).SelectMany(e => new[] { e.A, e.B });
+        RemovedVertices = Endpoints(Ghost).Except(Endpoints(Objects.Where(o => ids.Contains(o.Id)))).ToArray();
+    }
     public P[] ReturnMarkers = [];
     public Entity[] Objects
     {
@@ -134,6 +144,16 @@ public sealed partial class Viewport : FrameworkElement
         return Markers.FirstOrDefault(m => m.OverlapSpan is { } span &&
             ((span.From - p).Len() <= Edge.Eps || (span.To - p).Len() <= Edge.Eps) &&
             m.Ids?.Any(ids.Contains) == true);
+    }
+    internal void LocateChange(Change change)
+    {
+        var ids = change.Affected.ToHashSet();
+        Selected = change.Affected;
+        Box? bounds = null;
+        foreach (var o in Ghost.Where(o => ids.Contains(o.Id)))
+            foreach (var edge in o.Edges)
+                bounds = bounds?.Union(edge.Bounds()) ?? edge.Bounds();
+        if (bounds is Box box) Frame(box);
     }
     public void Locate(Issue issue)
     {
@@ -359,6 +379,11 @@ public sealed partial class Viewport : FrameworkElement
             Draw(Objects, new(Active, 3), true);
         if (Ghost.Length > 0)
             Draw(Ghost, new Pen(Red, 2) { DashStyle = DashStyles.Dash });
+        foreach (var point in RemovedVertices)
+        {
+            var xy = Screen(point);
+            if (rect.Contains(xy)) dc.DrawEllipse(Mark, new Pen(Back, 1), xy, 4, 4);
+        }
         foreach (var corner in ReturnMarkers)
             dc.DrawEllipse(null, new(Mark, 2), Screen(corner), 10, 10);
         if (focusedSpan is { } span && Ghost.Length == 0 && Selected.Any(visibleIds.Contains))

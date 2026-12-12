@@ -44,6 +44,34 @@ class Program
                     throw new Exception("Missing window icon sizes");
                 Capture("welcome");
                 await BatchScenario.Run(w);
+                var optimize = Path.Combine(dir.FullName, "Optimization.dxf");
+                File.WriteAllText(optimize, ("0 SECTION 2 HEADER 9 $ACADVER 1 AC1027 9 $INSUNITS 70 4 0 ENDSEC 0 SECTION 2 ENTITIES " +
+                    "0 LWPOLYLINE 8 0 90 9 70 1 10 0 20 0 10 40 20 0 10 80 20 0 10 120 20 0 10 120 20 56 10 106 20 70 10 65 20 70 10 0 20 70 10 0 20 35 " +
+                    "0 CIRCLE 8 0 10 20 20 35 40 8 0 CIRCLE 8 0 10 96 20 35 40 8 0 ENDSEC 0 EOF").Replace(' ', '\n'));
+                await w.LoadDrawing(optimize);
+                if (w.OptimizeButton.IsEnabled) throw new Exception("Optimization before role confirmation");
+                Click(w.SetupButton);
+                var options = new OptimizeWindow(1,.05) { Owner = w, ShowActivated = false };
+                options.Show();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                if (options.Read() != new OptimizationOptions()) throw new Exception("Unsafe optimization default");
+                options.Approximate.IsChecked = options.Curves.IsChecked = true;
+                options.Tolerance.Text = "0,025";
+                if (options.Read() != new OptimizationOptions(.025, true, true)) throw new Exception("Invalid tolerance");
+                Capture("optimize-options", options);
+                options.Close();
+                await w.Plan(null, optimization: new());
+                if (w.OptimizationList.Items.Count != 1 || w.View.RemovedVertices.Length != 4 || !w.Detail.Text.Contains("11 → 7"))
+                    throw new Exception("Missing simplification preview");
+                Capture("optimize");
+                w.OptimizationList.SelectedIndex = 0;
+                Click(w.CancelPreview);
+                if (w.Undo.IsEnabled || w.View.RemovedVertices.Length != 0) throw new Exception("Cancelled preview changed drawing");
+                await w.Plan(null, optimization: new());
+                Click(w.Fix);
+                if (w.View.Objects[0].Edges.Length != 5 || w.View.RemovedVertices.Length != 0) throw new Exception("Wrong optimization");
+                Click(w.Undo);
+                if (w.View.Objects[0].Edges.Length != 9) throw new Exception("Failed to undo optimization");
                 var single = Path.Combine(dir.FullName, "single-layer.dxf");
                 File.WriteAllText(single, ("0 SECTION 2 HEADER 9 $ACADVER 1 AC1027 9 $INSUNITS 70 4 0 ENDSEC " +
                     "0 SECTION 2 ENTITIES 0 CIRCLE 8 0 10 0 20 0 40 10 0 ENDSEC 0 EOF").Replace(' ', '\n'));

@@ -65,7 +65,7 @@ public partial class MainWindow : Window
         StatusText.Foreground = Brushes.Firebrick;
         SaveTools.IsEnabled = Commands.IsEnabled = CleanButton.IsEnabled = Fix.IsEnabled = false;
         SetupPanel.IsEnabled = false;
-        ReturnsButton.IsEnabled = false;
+        ReturnsButton.IsEnabled = OptimizeButton.IsEnabled = false;
         Overlay.Visibility = Visibility.Visible;
         OverlayText.Text = "Исходный файл изменён или недоступен";
     }
@@ -290,10 +290,17 @@ public partial class MainWindow : Window
         var p = review.Profile;
         var rev = review.Current;
         var check = rev.Check;
+        OptimizationList.Visibility = Visibility.Collapsed;
+        OptimizationList.ItemsSource = null;
+        Issues.Visibility = Visibility.Visible;
+        OptimizeButton.IsEnabled = !pendingCut && check.Metrics.Nesting != null;
+        OptimizeButton.ToolTip = OptimizeButton.IsEnabled ? "Объединение отрезков и упрощение с контролем отклонения" :
+            "Подтвердите роли слоёв и устраните ошибки контуров резки";
         View.Objects = rev.State.Entities;
         View.Profile = p;
         View.ScaleMm = check.Issues.Any(i => i.Code == "STR-001") ? null : p.Scale(doc);
         View.Ghost = [];
+        View.MarkOptimization(null);
         View.ReturnMarkers = [];
         View.Markers = check.Issues;
         View.Selected = [];
@@ -368,7 +375,7 @@ public partial class MainWindow : Window
             ? $"Длина резки   {length:0.###} мм" + (revision.Check.Incomplete ? " (частично)" : "")
             : "Длина резки   —";
         static string Delta(int b, int a) => a == b ? $"{a}" : $"{b} → {a}";
-        Stats.Text = $"Объекты   {Delta(b.Objects, a.Objects)}\nКомпоненты   {Delta(b.Components, a.Components)}" +
+        Stats.Text = $"Объекты   {Delta(b.Objects, a.Objects)}\nСегменты   {Delta(b.Segments, a.Segments)}\nКомпоненты   {Delta(b.Components, a.Components)}" +
             $"\nСвободные концы   {Delta(b.FreeEnds, a.FreeEnds)}\nПересечения   {Delta(b.Intersections, a.Intersections)}" +
             (a.LengthMm == null ? "" : "\n" + string.Join("\n", a.LengthMm.Select(pair => $"{pair.Key}   {pair.Value:0.###} мм")));
     }
@@ -521,11 +528,28 @@ public partial class MainWindow : Window
         View.Locate(issue);
     }
     async void Clean(object sender, RoutedEventArgs e) => await Plan(null);
+    async void OptimizeClick(object sender, RoutedEventArgs e)
+    {
+        if (review == null || stale || preview != null) return;
+        var dialog = new OptimizeWindow(1, review.Profile.Budget) { Owner = this };
+        if (dialog.ShowDialog() == true) await Plan(null, optimization: dialog.Choice);
+    }
+    void LocateOptimization(object sender, SelectionChangedEventArgs e)
+    {
+        if (OptimizationList.SelectedItem is Change change) View.LocateChange(change);
+    }
     async void TrimReturns(object sender, RoutedEventArgs e) => await Plan(null, allReturns: true);
     async void Repair(object sender, RoutedEventArgs e)
     {
         if (preview != null)
         {
+            try { Dxf.VerifySource(review!.Document); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Refresh();
+                InvalidateReview();
+                return;
+            }
             review!.Apply(preview);
             Refresh();
             View.Fit();
@@ -533,22 +557,36 @@ public partial class MainWindow : Window
         else if (Issues.SelectedItem is Issue issue)
             await Plan(RepairFor(issue));
     }
-    internal async Task Plan(Issue? issue, bool allReturns = false)
+    internal async Task Plan(Issue? issue, bool allReturns = false, OptimizationOptions? optimization = null)
     {
         if (pendingCut || stale || preview != null) return;
         await Run("Проверка исправлений…", async ct =>
         {
-            var plan = await Task.Run(() => allReturns ? review!.PrepareReturns(ct) : review!.Prepare(issue, ct), ct);
+            var plan = await Task.Run(() =>
+            {
+                Dxf.VerifySource(review!.Document);
+                return optimization != null ? review.Optimize(optimization, ct) :
+                    allReturns ? review.PrepareReturns(ct) : review.Prepare(issue, ct);
+            }, ct);
             ct.ThrowIfCancellationRequested();
+            if (plan == null)
+            {
+                ClearSelection();
+                PropertiesPanel.ScrollToTop();
+                DetailTitle.Text = "Оптимизация";
+                Detail.Text = "Нет подходящих участков в пределах заданного допуска. Чертёж не изменён.";
+                return;
+            }
             preview = plan;
             PropertiesPanel.ScrollToTop();
-            ReturnsButton.IsEnabled = false;
+            ReturnsButton.IsEnabled = OptimizeButton.IsEnabled = false;
             Commands.IsEnabled = SaveTools.IsEnabled = Layers.IsEnabled = Filter.IsEnabled = Issues.IsEnabled = CleanButton.IsEnabled = Compare.IsEnabled = false;
             Fix.Visibility = CancelPreview.Visibility = Overlay.Visibility = Visibility.Visible;
             Fix.Content = "Подтвердить изменения";
             var ids = plan.Changes.SelectMany(c => c.Affected).ToHashSet();
             View.Objects = plan.After.State.Entities;
             View.Ghost = plan.Before.State.Entities.Where(o => ids.Contains(o.Id)).ToArray();
+            View.MarkOptimization(plan);
             View.ReturnMarkers = allReturns ? plan.Changes.Select(c => c.To!.Value).ToArray() : [];
             View.Selected = ids.ToArray();
             View.Markers = plan.After.Check.Issues;
@@ -564,6 +602,16 @@ public partial class MainWindow : Window
                 lengthChange +
                 $"Изменения   {plan.Changes.Length}\nОтклонение   {plan.Changes.Max(c => c.DeviationMm):0.########} мм\n" +
                 string.Join("\n", plan.Changes.Take(6).Select(c => c.Description)) + (plan.Changes.Length > 6 ? "\n…" : "");
+            if (optimization != null)
+            {
+                Issues.Visibility = NoIssues.Visibility = Visibility.Collapsed;
+                OptimizationList.ItemsSource = plan.Changes;
+                OptimizationList.Visibility = Visibility.Visible;
+                Counts.Text = $"Оптимизация · участков {plan.Changes.Length}\nВыберите участок для приближения";
+                DetailTitle.Text = "Оптимизация · просмотр";
+                OverlayText.Text = "Пунктир — исходник   •   жёлтые точки — убираемые вершины";
+                Detail.Text = plan.OptimizationSummary;
+            }
             SetStats(plan.After);
             if (issue == null)
                 View.Fit();

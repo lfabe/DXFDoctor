@@ -10,7 +10,7 @@ public enum Level
 }
 public enum ActionKind
 {
-    None, Duplicate, Merge, Close, TrimReturn
+    None, Duplicate, Merge, Close, TrimReturn, Optimize
 }
 public enum Status
 {
@@ -80,9 +80,18 @@ public record Entity(int Id, string Type, string Layer, string Handle, Edge[] Ed
     int Start, int End, string Attributes, bool Editable)
 {
     public P? Anchor => Edges.Length == 0 ? null : Edges[0].A;
+    internal string? Replacement { get; init; }
 }
 public record Change(ActionKind Kind, string Rule, int[] Affected, int? Removed,
-    P? From, P? To, double DeviationMm, string Description);
+    P? From, P? To, double DeviationMm, string Description)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? ToleranceMm { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? SavedSegments { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? RemovedIds => Kind == ActionKind.Optimize && Affected.Length > 1 ? Affected[1..] : null;
+}
 public record State(Entity[] Entities, Change[] Changes);
 public record Document(string Path, string Hash, string Version, double? UnitMm, string EncodingName,
     string Source, Tag[] Tags, Entity[] Original, Issue[] Problems)
