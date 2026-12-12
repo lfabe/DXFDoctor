@@ -10,7 +10,7 @@ public enum Level
 }
 public enum ActionKind
 {
-    None, Duplicate, Merge, Close
+    None, Duplicate, Merge, Close, TrimReturn
 }
 public enum Status
 {
@@ -18,7 +18,7 @@ public enum Status
 }
 public record Profile(Dictionary<string, Role> Layers, double? UnitMm = null, double Near = 0.001,
     double Gap = 0.1, double Short = 0.05, double Budget = 0.05, bool ClosedCut = true,
-    bool Clean = true, bool Join = true, bool Draft = true)
+    bool Clean = true, bool Join = true, bool Draft = true, double ReturnLimit = 0.5)
 {
     public string Name => "Лазерная резка";
     public int Version => 1;
@@ -26,7 +26,7 @@ public record Profile(Dictionary<string, Role> Layers, double? UnitMm = null, do
     public double? Scale(Document doc) => UnitMm ?? doc.UnitMm;
     public void Validate()
     {
-        if (new[] { Near, Gap, Short, Budget }.Any(v => !double.IsFinite(v) || v < 0 || v > 1000)
+        if (new[] { Near, Gap, Short, Budget, ReturnLimit }.Any(v => !double.IsFinite(v) || v < 0 || v > 1000)
             || UnitMm is not (null or 1 or 25.4 or 10 or 1000)
             || Layers == null || Layers.Values.Any(r => !Enum.IsDefined(r)))
             throw new ArgumentException("Проверьте профиль. Пороги задаются в диапазоне 0–1000 мм.");
@@ -35,6 +35,8 @@ public record Profile(Dictionary<string, Role> Layers, double? UnitMm = null, do
 public record Issue(string Code, Level Level, string Text, P? At = null, int[]? Ids = null,
     double? ValueMm = null, double? LimitMm = null, ActionKind Fix = ActionKind.None, P? Target = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SpanMeasurement? OverlapSpan { get; init; }
     public string Symbol => Level switch { Level.Error => "×", Level.Warning => "!", _ => "?" };
 }
 public record Contour(int[] Objects, int Depth, double AreaMm2)

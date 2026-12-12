@@ -4,9 +4,11 @@
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/DXFDoctor.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Core/Core.csproj"/>
+    <Resource Include="Assets/DXFDoctor.ico"/>
     <Content Include="../Samples/Plate.dxf" Link="Plate.dxf" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
 </Project>

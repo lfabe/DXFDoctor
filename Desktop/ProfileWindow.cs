@@ -71,7 +71,8 @@ public sealed class ProfileWindow : Window
         var near = Field("Близкий дубликат", profile.Near);
         var gap = Field("Поиск разрывов", profile.Gap);
         var micro = Field("Короткий сегмент", profile.Short);
-        var budget = Field("Допустимое перемещение", profile.Budget);
+        var budget = Field("Смещение при замыкании", profile.Budget);
+        var returnLimit = Field("Макс. длина возврата", profile.ReturnLimit);
         TitleRow("Условия проверки");
         CheckBox Flag(string text, bool value)
         {
@@ -90,7 +91,7 @@ public sealed class ProfileWindow : Window
             try
             {
                 var chosen = new Profile(layers.ToDictionary(p => p.Key, p => (Role)p.Value.SelectedIndex), Scales[units.SelectedIndex],
-                    Value(near), Value(gap), Value(micro), Value(budget), closed.IsChecked == true, clean.IsChecked == true, join.IsChecked == true, draft.IsChecked == true);
+                    Value(near), Value(gap), Value(micro), Value(budget), closed.IsChecked == true, clean.IsChecked == true, join.IsChecked == true, draft.IsChecked == true, Value(returnLimit));
                 chosen.Validate();
                 Choice = chosen;
                 DialogResult = true;

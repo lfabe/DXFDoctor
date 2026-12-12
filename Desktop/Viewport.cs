@@ -22,6 +22,7 @@ public sealed partial class Viewport : FrameworkElement
     public P? StartMeasure { get; private set; }
     public P? EndMeasure { get; private set; }
     public Entity[] Ghost = [];
+    public P[] ReturnMarkers = [];
     public Entity[] Objects
     {
         get => objects;
@@ -35,7 +36,16 @@ public sealed partial class Viewport : FrameworkElement
     }
     public Issue[] Markers = [];
     public int[] Selected = [];
-    public Issue? Focused;
+    SpanMeasurement? focusedSpan;
+    public Issue? Focused
+    {
+        get;
+        set
+        {
+            field = value;
+            focusedSpan = value?.OverlapSpan;
+        }
+    }
     public Profile? Profile;
     P center;
     double zoom = 1;
@@ -100,27 +110,43 @@ public sealed partial class Viewport : FrameworkElement
         RefreshPointer();
         InvalidateVisual();
     }
+    internal Issue? RelatedOverlap(Issue issue)
+    {
+        if (issue.Code == "GEO-002") return issue;
+        if (issue.Code is not ("GEO-006" or "GEO-007" or "GEO-010" or "GEO-015") ||
+            issue.At is not P p || issue.Ids is not { } ids) return null;
+        return Markers.FirstOrDefault(m => m.OverlapSpan is { } span &&
+            ((span.From - p).Len() <= Edge.Eps || (span.To - p).Len() <= Edge.Eps) &&
+            m.Ids?.Any(ids.Contains) == true);
+    }
     public void Locate(Issue issue)
     {
         Focused = issue;
         Selected = issue.Ids ?? [];
         if (issue.At is P p)
         {
-            var area = Box.Of(p);
-            if (issue.Target is P t)
+            focusedSpan = RelatedOverlap(issue)?.OverlapSpan;
+            double r;
+            if (focusedSpan is { } overlap)
             {
-                var d = Max((t - p).Len() * 2, 1e-5);
-                area = area.Add(p + new P(d, d)).Add(p - new P(d, d));
+                p = (overlap.From + overlap.To) * .5;
+                r = overlap.Length * 1.5;
             }
+            else if (issue.Target is P t)
+                r = Max((t - p).Len() * 2, 1e-5);
+            else if (issue.Code == "GEO-004" && issue.ValueMm is double length)
+                r = length * 1.5 / (ScaleMm ?? 1);
             else
             {
+                var area = Box.Of(p);
                 foreach (var o in Objects.Where(o => Selected.Contains(o.Id)))
                     foreach (var e in o.Edges)
                         area = area.Union(e.Bounds());
-                var r = Max(0.01, Max(area.Width, area.Height) * .65);
-                area = Box.Of(p + new P(r, r)).Add(p - new P(r, r));
+                r = Max(0.01, Max(area.Width, area.Height) * .65);
+                if (issue.Code is "GEO-003" or "GEO-006" or "GEO-007" or "GEO-008" or "GEO-010" or "GEO-015")
+                    r = Min(r, 2.5 / (ScaleMm ?? 1));
             }
-            Frame(area);
+            Frame(Box.Of(p + new P(r, r)).Add(p - new P(r, r)));
         }
         InvalidateVisual();
     }
@@ -312,6 +338,16 @@ public sealed partial class Viewport : FrameworkElement
             Draw(Objects, new(Active, 3), true);
         if (Ghost.Length > 0)
             Draw(Ghost, new Pen(Red, 2) { DashStyle = DashStyles.Dash });
+        foreach (var corner in ReturnMarkers)
+            dc.DrawEllipse(null, new(Mark, 2), Screen(corner), 10, 10);
+        if (focusedSpan is { } span && Ghost.Length == 0 && Selected.Any(visibleIds.Contains))
+        {
+            var from = Screen(span.From);
+            var to = Screen(span.To);
+            dc.DrawLine(new(Mark, 5), from, to);
+            dc.DrawEllipse(Mark, null, from, 5, 5);
+            dc.DrawEllipse(Mark, null, to, 5, 5);
+        }
         foreach (var m in Markers)
         {
             if (m.At is not P p || m.Ids != null && !m.Ids.Any(visibleIds.Contains))

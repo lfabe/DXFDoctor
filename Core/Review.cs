@@ -62,7 +62,12 @@ public sealed class Review
         redo.Clear();
         Current = plan.After;
     }
-    public Preview Prepare(Issue? single, CancellationToken ct = default)
+    public Preview Prepare(Issue? single, CancellationToken ct = default) =>
+        PrepareCore(single, single?.Fix == ActionKind.TrimReturn, ct);
+
+    public Preview PrepareReturns(CancellationToken ct = default) => PrepareCore(null, true, ct);
+
+    Preview PrepareCore(Issue? single, bool trimReturns, CancellationToken ct)
     {
         var before = Current;
         if (single != null && (!before.Check.Issues.Contains(single) || single.Fix == ActionKind.None))
@@ -77,14 +82,30 @@ public sealed class Review
             int prev = changes.Count;
             foreach (var f in revision.Check.Issues)
             {
-                if (single != null && single != f || f.Fix == ActionKind.None || single == null && f.Fix == ActionKind.Close)
+                if (single != null && single != f || f.Fix == ActionKind.None || single == null && f.Fix == ActionKind.Close ||
+                    (f.Fix == ActionKind.TrimReturn) != trimReturns)
                     continue;
                 var ids = f.Ids!;
                 if (used.Contains(ids[0]) || used.Contains(ids[1]))
                     continue;
                 var a = objects[ids[0]];
                 var b = objects[ids[1]];
-                if (f.Fix == ActionKind.Close)
+                if (f.Fix == ActionKind.TrimReturn)
+                {
+                    var line = a.Edges.Single();
+                    var back = b.Edges.Single();
+                    if (!a.Editable || !b.Editable || a.Type != "LINE" || b.Type != "LINE" ||
+                        a.Layer != b.Layer || a.Attributes != b.Attributes || Profile.Of(a.Layer) != Role.Cut ||
+                        !Profile.Clean || Profile.Scale(Document) is not double mm ||
+                        !line.TryTrimReturn(back, out var tip, out var corner) || back.Length * mm > Profile.ReturnLimit)
+                        throw new InvalidOperationException("Не удалось подтвердить возврат контура в пределах допуска.");
+                    var trimmed = line.A == tip ? line with { A = corner } : line with { B = corner };
+                    objects[a.Id] = a with { Edges = [trimmed] };
+                    objects.Remove(b.Id);
+                    changes.Add(new(f.Fix, f.Code, ids, b.Id, tip, corner, back.Length * mm,
+                        $"Убрать возврат {back.Length * mm:0.########} мм · укоротить #{a.Id}, удалить #{b.Id}"));
+                }
+                else if (f.Fix == ActionKind.Close)
                 {
                     var x = a.Edges.Single();
                     var from = f.At!.Value;
@@ -132,7 +153,7 @@ public sealed class Review
                 [.. before.State.Changes, .. changes]);
             var result = Inspector.Run(Document, state, Profile, ct);
             revision = new(state, result);
-            if (single != null)
+            if (single != null || trimReturns)
                 break;
             if (pass == 63)
                 throw new InvalidOperationException("Слишком много зависимых исправлений. Выберите отдельный объект.");
@@ -146,13 +167,19 @@ public sealed class Review
         var prior = old.Issues.CountBy(Key).ToDictionary();
         foreach (var i in now.Issues)
         {
-            if (!close && i.Level == Level.Warning)
+            if (!close && !trimReturns && i.Level == Level.Warning)
                 continue;
             var key = Key(i);
             if (!prior.TryGetValue(key, out var left) || left == 0)
                 throw new InvalidOperationException("Операция выявляет новый дефект " + i.Code + " · " + i.Text + ". Изменения отклонены.");
             prior[key]--;
         }
+        var usedByReturns = trimReturns ? changes.SelectMany(c => c.Affected).ToHashSet() : [];
+        if (trimReturns && (old.Metrics.FreeEnds != now.Metrics.FreeEnds ||
+            old.Metrics.Components != now.Metrics.Components ||
+            old.Metrics.Intersections - now.Metrics.Intersections != changes.Count ||
+            now.Issues.Any(i => i.Ids?.Any(usedByReturns.Contains) == true)))
+            throw new InvalidOperationException("Повторная проверка не подтвердила устранение возврата без новых дефектов.");
         if (close && (old.Metrics.FreeEnds - now.Metrics.FreeEnds != 2 ||
             old.Metrics.Components != now.Metrics.Components ||
             now.Metrics.Intersections > old.Metrics.Intersections ||

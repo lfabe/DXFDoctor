@@ -85,6 +85,50 @@ public readonly record struct Edge(P A, P B, P C = default, double Radius = 0, d
         var y = d.Dot(b.B - A);
         return Max(0, Min(x, y)) < Min(d.Dot(d), Max(x, y));
     }
+    // For inspection only. Project onto the longer segment so that rounding
+    // at the tip of a short return does not get extrapolated over the long edge.
+    public SpanMeasurement? OverlapSpan(Edge other)
+    {
+        if (!Line || !other.Line) return null;
+        // Preserve even sub-tolerance positive overlaps on an exact straight line.
+        if (Overlap(other))
+        {
+            var origin = A;
+            var d = B - origin;
+            var sorted = new[] { A, B, other.A, other.B }.OrderBy(p => (p - origin).Dot(d)).ToArray();
+            return new(sorted[1], sorted[2]);
+        }
+        var (axis, candidate) = Length >= other.Length ? (this, other) : (other, this);
+        if (candidate.Length <= Eps) return null;
+        var direction = (axis.B - axis.A) * (1 / axis.Length);
+        var a = candidate.A - axis.A;
+        var b = candidate.B - axis.A;
+        const double maxAngleSine = 1e-8;
+        if (Abs(direction.Cross(candidate.B - candidate.A)) > maxAngleSine * candidate.Length ||
+            Abs(direction.Cross(a)) > Eps || Abs(direction.Cross(b)) > Eps)
+            return null;
+
+        double x = direction.Dot(a), y = direction.Dot(b);
+        double lo = Max(0, Min(x, y)), hi = Min(axis.Length, Max(x, y));
+        if (hi - lo <= Eps) return null;
+        return new(axis.A + direction * lo, axis.A + direction * hi);
+    }
+
+    // A return starts at the very same tip and ends inside the longer line.
+    // Keep the actual corner coordinate, not its projection onto the line.
+    public bool TryTrimReturn(Edge back, out P tip, out P corner)
+    {
+        tip = corner = default;
+        if (!Line || !back.Line || back.Length <= Eps || Length <= back.Length + Eps)
+            return false;
+        if (A == back.A || A == back.B) tip = A;
+        else if (B == back.A || B == back.B) tip = B;
+        else return false;
+        corner = tip == back.A ? back.B : back.A;
+        return !End(corner) && Distance(corner) <= Eps && OverlapSpan(back) is { } span &&
+            Abs(span.Length - back.Length) <= Eps;
+    }
+
     // An exact determinant of the stored binary64 coordinates protects the
     // edit path when rounded products cancel for nearly parallel segments.
     public bool CanMerge(Edge b)

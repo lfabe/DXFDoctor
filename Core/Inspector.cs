@@ -169,6 +169,9 @@ public static class Inspector
             }
         }
         int crossings = 0;
+        var returns = new List<(int IssueIndex, int Keep, int Remove, int Neighbor, P Corner)>();
+        var openRoots = free.Select(t => Root(t.Index / 2)).ToHashSet();
+        var modified = state.Changes.SelectMany(c => c.Affected).ToHashSet();
         var wholeCopies = new HashSet<(int, int)>();
         foreach (var (i, j) in Pairs(seg.Select(s => s.Bounds).ToArray(), Max(near, Eps), ct))
         {
@@ -191,16 +194,41 @@ public static class Inspector
                 if (exact)
                     continue;
             }
-            if (x.Overlap(y))
+            if (x.OverlapSpan(y) is SpanMeasurement overlap)
             {
-                var u = x.Union(y);
-                issues.Add(new("GEO-002", level, "Наложение отрезков",
-                    (x.A + x.B + y.A + y.B - u.A - u.B) * .5, ids, (x.Length + y.Length - u.Length) * scale, 0,
-                    safe && a.Owner.Type == "LINE" && x.CanMerge(y) ? ActionKind.Merge : ActionKind.None));
+                bool collinear = x.CanMerge(y);
+                var fix = safe && a.Owner.Type == "LINE" && collinear ? ActionKind.Merge : ActionKind.None;
+                if (safe && a.Role == Role.Cut && a.Owner.Type == "LINE" && Root(i) == Root(j))
+                {
+                    var (k, r) = x.Length > y.Length ? (i, j) : (j, i);
+                    var keep = seg[k];
+                    var back = seg[r];
+                    if (keep.E.TryTrimReturn(back.E, out _, out var corner))
+                    {
+                        // A union leaves the projecting tip in place. Never merge this pair.
+                        fix = ActionKind.None;
+                        var node = ends[2 * r + (back.E.A == corner ? 0 : 1)]!;
+                        if (node.Count == 2 && !openRoots.Contains(Root(k)) && !branched.Contains(Root(k)) &&
+                            !modified.Contains(keep.Owner.Id) && !modified.Contains(back.Owner.Id) &&
+                            back.E.Length * mm <= profile.ReturnLimit && (keep.E.Length - back.E.Length) * mm >= profile.Short)
+                        {
+                            var neighbor = node.First(t => t.Index / 2 != r);
+                            var next = seg[neighbor.Index / 2];
+                            if (neighbor.Point == corner && next.E.Line && next.Owner.Id != keep.Owner.Id &&
+                                next.Owner.Attributes == keep.Owner.Attributes)
+                                returns.Add((issues.Count, keep.Owner.Id, back.Owner.Id, next.Owner.Id, corner));
+                        }
+                    }
+                }
+                issues.Add(new Issue("GEO-002", level,
+                    collinear ? "Наложение отрезков" : "Почти совпадающие участки",
+                    (overlap.From + overlap.To) * .5, ids, overlap.Length * scale, collinear ? 0 : Eps * scale,
+                    fix)
+                    { OverlapSpan = overlap });
                 continue;
             }
             bool same = Root(i) == Root(j);
-            foreach (var (p, tangent) in x.Hits(y).Distinct())
+            foreach (var (p, tangent) in Contacts(x, y))
             {
                 if (same && x.End(p) && y.End(p))
                     continue;
@@ -210,6 +238,23 @@ public static class Inspector
                     same ? "Самопересечение" : touch ? "Касание контуров" : "Пересечение контуров", p, ids));
                 if (x.End(p) != y.End(p) && a.Owner.Layer == b.Owner.Layer)
                     issues.Add(new("GEO-010", level, "Т-образное соединение", p, ids));
+            }
+        }
+        if (returns.Count > 0)
+        {
+            // Require precisely the two symptoms of this return at the corner.
+            // A third contact, a duplicate or another overlap makes it ambiguous.
+            var contacts = issues.Where(i => i.Ids != null && i.Code != "GEO-004")
+                .SelectMany(i => i.Ids!.Select(id => (id, issue: i))).ToLookup(p => p.id, p => p.issue);
+            foreach (var (index, keep, remove, neighbor, corner) in returns)
+            {
+                Check();
+                var related = contacts[keep];
+                bool AtCorner(Issue i) => i.Ids!.Contains(neighbor) && i.At is P p && (p - corner).Len() <= Eps;
+                if (contacts[remove].Count() != 1 || related.Count() != 3 ||
+                    !related.Any(i => i.Code == "GEO-006" && AtCorner(i)) ||
+                    !related.Any(i => i.Code == "GEO-010" && AtCorner(i))) continue;
+                issues[index] = issues[index] with { Text = "Возврат контура", Ids = [keep, remove], Fix = ActionKind.TrimReturn };
             }
         }
         var groups = Enumerable.Range(0, seg.Length).GroupBy(Root).ToArray();
@@ -234,6 +279,24 @@ public static class Inspector
     }
 
     static Level Severity(Segment s) => s.Role == Role.Cut ? Level.Error : Level.Warning;
+
+    // Use the same numerical tolerance as the endpoint graph for T-junctions.
+    // Do not extend the analytical primitives used by the ruler or by repairs.
+    static IEnumerable<(P Point, bool Tangent)> Contacts(Edge a, Edge b)
+    {
+        bool found = false;
+        foreach (var hit in a.Hits(b).Distinct())
+        {
+            found = true;
+            yield return hit;
+        }
+        if (found || !a.Line || !b.Line) yield break;
+        static bool OnInterior(P p, Edge line) => !line.End(p) && line.Distance(p) <= Eps;
+        if (OnInterior(a.A, b)) yield return (a.A, true);
+        else if (OnInterior(a.B, b)) yield return (a.B, true);
+        else if (OnInterior(b.A, a)) yield return (b.A, true);
+        else if (OnInterior(b.B, a)) yield return (b.B, true);
+    }
 
     // A bounding volume hierarchy limits candidate pairs without quantizing curves.
     static IEnumerable<(int, int)> Pairs(Box[] boxes, double tol, CancellationToken ct)

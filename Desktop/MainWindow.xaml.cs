@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     bool comparing;
     Revision? saved;
     bool stale;
+    bool pendingCut;
     static readonly string Settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DXFDoctor", "laser.json");
     public MainWindow()
     {
@@ -63,6 +64,8 @@ public partial class MainWindow : Window
         StatusText.Text = "Не проверен · откройте исходник заново";
         StatusText.Foreground = Brushes.Firebrick;
         SaveTools.IsEnabled = Commands.IsEnabled = CleanButton.IsEnabled = Fix.IsEnabled = false;
+        SetupPanel.IsEnabled = false;
+        ReturnsButton.IsEnabled = false;
         Overlay.Visibility = Visibility.Visible;
         OverlayText.Text = "Исходный файл изменён или недоступен";
     }
@@ -128,10 +131,14 @@ public partial class MainWindow : Window
                     ["CUT"] = Role.Cut,
                     ["MARK"] = Role.Engrave
                 }) : DefaultProfile();
-                return new Review(doc, p, ct);
+                bool suggestCut = !sample && doc.Layers is ["0"];
+                if (suggestCut)
+                    p.Layers["0"] = Role.Cut;
+                return (Review: new Review(doc, p, ct), SuggestCut: suggestCut);
             }, ct);
             ct.ThrowIfCancellationRequested();
-            review = loaded;
+            review = loaded.Review;
+            pendingCut = loaded.SuggestCut;
             saved = null;
             stale = false;
             Fix.IsEnabled = true;
@@ -153,6 +160,22 @@ public partial class MainWindow : Window
             View.Fit();
         });
     }
+    static bool NeedsSetup(Issue issue) => issue.Code is "STR-001" or "STR-003" or "STR-005";
+    void CompleteSetup(object sender, RoutedEventArgs e)
+    {
+        if (review == null || stale || preview != null) return;
+        if (!pendingCut || review.Current.Check.Issues.Any(NeedsSetup))
+        {
+            Configure(sender, e);
+            return;
+        }
+        // The preview already used this exact profile. Keep the view and sheet inputs.
+        var selected = Issues.SelectedItem;
+        Issues.SelectedItem = null;
+        pendingCut = false;
+        Refresh();
+        Issues.SelectedItem = selected;
+    }
     async void Configure(object sender, RoutedEventArgs e)
     {
         if (review == null || preview != null || stale)
@@ -166,6 +189,7 @@ public partial class MainWindow : Window
             var next = await Task.Run(() => new Review(review.Document, profile, ct), ct);
             ct.ThrowIfCancellationRequested();
             review = next;
+            pendingCut = false;
             saved = null;
             Refresh();
             View.Fit();
@@ -197,7 +221,7 @@ public partial class MainWindow : Window
             if (check.Status != review.Current.Check.Status || check.Issues.Length != review.Current.Check.Issues.Length)
                 throw new InvalidDataException("Диагностика изменилась. Откройте файл заново.");
             Refresh();
-            Position.Text = "Повторная проверка завершена  ·  " + Label(check.Status);
+            Position.Text = "Повторная проверка завершена  ·  " + StatusText.Text;
         });
     }
     static string Label(Status status) => status switch
@@ -224,6 +248,7 @@ public partial class MainWindow : Window
         View.Profile = p;
         View.ScaleMm = check.Issues.Any(i => i.Code == "STR-001") ? null : p.Scale(doc);
         View.Ghost = [];
+        View.ReturnMarkers = [];
         View.Markers = check.Issues;
         View.Selected = [];
         View.Focused = null;
@@ -231,17 +256,31 @@ public partial class MainWindow : Window
         Overlay.Visibility = CancelPreview.Visibility = Visibility.Collapsed;
         Compare.Content = "Сравнить";
         Compare.IsEnabled = review.CanUndo;
-        Issues.IsEnabled = Commands.IsEnabled = SaveTools.IsEnabled = Filter.IsEnabled = Layers.IsEnabled = true;
+        Issues.IsEnabled = Commands.IsEnabled = Filter.IsEnabled = Layers.IsEnabled = true;
+        SaveTools.IsEnabled = !pendingCut;
+        bool setup = check.Issues.Any(NeedsSetup);
+        SetupPanel.IsEnabled = true;
+        SetupPanel.Visibility = pendingCut || setup ? Visibility.Visible : Visibility.Collapsed;
+        SetupHint.Text = setup
+            ? check.Issues.Any(i => i.Code == "STR-001") ? "Уточните единицы чертежа и роли слоёв для расчёта в миллиметрах."
+                : "Назначьте роли всем слоям. Для расчёта детали нужен хотя бы один слой резки."
+            : "Весь слой «0» учтён как резка. Подтвердите роль для исправлений и экспорта.";
+        SetupButton.Content = setup ? "Настроить профиль" : "Подтвердить резку";
+        StatsTitle.Text = pendingCut ? "Предварительный расчёт" : "Показатели";
         Undo.IsEnabled = review.CanUndo;
         Redo.IsEnabled = review.CanRedo;
-        CleanButton.IsEnabled = check.Issues.Any(i => i.Fix is ActionKind.Duplicate or ActionKind.Merge);
-        ExportButton.IsEnabled = !check.Incomplete && (!check.Blocking || p.Draft);
+        CleanButton.IsEnabled = !pendingCut && check.Issues.Any(i => i.Fix is ActionKind.Duplicate or ActionKind.Merge);
+        int returns = check.Issues.Count(i => i.Fix == ActionKind.TrimReturn);
+        ReturnsButton.Visibility = returns > 0 && !pendingCut ? Visibility.Visible : Visibility.Collapsed;
+        ReturnsButton.Content = $"Убрать возвраты ({returns})";
+        ReturnsButton.IsEnabled = !pendingCut;
+        ExportButton.IsEnabled = !pendingCut && !check.Incomplete && (!check.Blocking || p.Draft);
         int N(Level l) => check.Issues.Count(i => i.Level == l);
         Counts.Text = $"Ошибки  {N(Level.Error)}    •    Внимание  {N(Level.Warning)}\nНе проверено  {N(Level.Incomplete)}";
         FileText.Text = $"{Path.GetFileName(doc.Path)}    /    {doc.Version}    /    {Units(View.ScaleMm)}    /    {Size(check.Metrics.Bounds, View.ScaleMm)}    /    {p.Name}";
         FileText.ToolTip = doc.Path + "  ·  " + doc.EncodingName;
-        StatusText.Text = Label(check.Status);
-        StatusText.Foreground = check.Status == Status.Passed ? (Brush)FindResource("Teal") : Brushes.SaddleBrown;
+        StatusText.Text = pendingCut && !setup ? "Подтвердите роль слоя «0»" : Label(check.Status);
+        StatusText.Foreground = !pendingCut && check.Status == Status.Passed ? (Brush)FindResource("Teal") : Brushes.SaddleBrown;
         Journal.Text = rev.State.Changes.Length == 0 ? "Изменений пока нет" : string.Join("\n", rev.State.Changes.Select((c, i) => $"{i + 1}. {c.Description}" + (c.DeviationMm > 0 ? $" · {c.DeviationMm:0.######} мм" : "")));
         Layers.Children.Clear();
         foreach (var layer in doc.Layers)
@@ -323,7 +362,9 @@ public partial class MainWindow : Window
             ["Отверстия"] = metrics.Holes?.ToString() ?? "—",
             ["Врезки (оценка)"] = data.EstimatedPierces?.ToString() ?? "—"
         };
-        StockHint.Text = metrics.CutAreaMm2 == null
+        StockHint.Text = revision.Check.Issues.Any(NeedsSetup)
+            ? "Нажмите «Настроить профиль» в панели диагностики."
+            : metrics.CutAreaMm2 == null
             ? "Площадь и масса недоступны. Проверьте роли, единицы и замкнутость контуров."
             : "Заготовка по габаритам резки. Одна врезка на контур.";
         SheetHint.Text = MaterialList.SelectedIndex == 0 ? "Для массы выберите материал и задайте толщину."
@@ -384,20 +425,36 @@ public partial class MainWindow : Window
         }
         View.InvalidateVisual();
     }
+    Issue RepairFor(Issue issue) =>
+        View.RelatedOverlap(issue) is { Fix: ActionKind.TrimReturn } trim ? trim : issue;
+
     void SelectIssue(object sender, SelectionChangedEventArgs e)
     {
         if (preview != null || Issues.SelectedItem is not Issue issue)
             return;
+        PropertiesPanel.ScrollToTop();
+        var repair = RepairFor(issue);
+        bool trim = repair.Fix == ActionKind.TrimReturn;
         DetailTitle.Text = issue.Code + "   " + issue.Text;
         Detail.Text = (issue.Ids == null ? "" : "Объекты   #" + string.Join(", #", issue.Ids) + "\n") +
             (issue.At == null ? "" : "X / Y   " + issue.At + "\n") +
             (issue.Target == null ? "" : "К точке   " + issue.Target + "\n") +
-            (issue.ValueMm == null ? "" : $"Величина   {issue.ValueMm:0.########} мм\n") +
-            (issue.LimitMm == null ? "" : $"Порог   {issue.LimitMm:0.########} мм\n") +
+            (issue.ValueMm == null ? "" : issue.OverlapSpan != null ? $"Длина наложения   {issue.ValueMm:0.########} мм\n" : $"Величина   {issue.ValueMm:0.########} мм\n") +
+            (trim ? $"Предел возврата   {review!.Profile.ReturnLimit:0.########} мм\n" :
+                issue.LimitMm == null ? "" : issue.OverlapSpan != null ? $"Допуск по линии   {issue.LimitMm:G6} мм\n" : $"Порог   {issue.LimitMm:0.########} мм\n") +
             (issue.Fix == ActionKind.Close ? $"Бюджет   {review!.Profile.Budget} мм\n" : "") +
-            (issue.Fix == ActionKind.None ? "\n" + (issue.Code is "STR-001" or "STR-003" ? "Откройте профиль и уточните параметры." : "Требуется ручная проверка.") : "");
-        Fix.Content = "Предпросмотр";
-        Fix.Visibility = issue.Fix == ActionKind.None ? Visibility.Collapsed : Visibility.Visible;
+            (trim ? $"\nУкоротить #{repair.Ids![0]} до угла и удалить обратный отрезок #{repair.Ids[1]}.\n" : "") +
+            (repair.Fix == ActionKind.None ? "\n" + (NeedsSetup(issue) ? "Нажмите «Настроить профиль» в панели диагностики." : "Требуется ручная проверка.") :
+                pendingCut ? "\nДля исправления подтвердите роль слоя." : "");
+        Fix.Content = trim ? "Предпросмотр возврата" : "Предпросмотр";
+        Fix.Visibility = pendingCut || repair.Fix == ActionKind.None ? Visibility.Collapsed : Visibility.Visible;
+        if (NeedsSetup(issue))
+        {
+            View.Selected = [];
+            View.Focused = null;
+            View.Fit();
+            return;
+        }
         if (issue.Ids != null)
         foreach (int id in issue.Ids)
             View.Hidden.Remove(review!.Document.Original[id - 1].Layer);
@@ -406,6 +463,7 @@ public partial class MainWindow : Window
         View.Locate(issue);
     }
     async void Clean(object sender, RoutedEventArgs e) => await Plan(null);
+    async void TrimReturns(object sender, RoutedEventArgs e) => await Plan(null, allReturns: true);
     async void Repair(object sender, RoutedEventArgs e)
     {
         if (preview != null)
@@ -415,29 +473,37 @@ public partial class MainWindow : Window
             View.Fit();
         }
         else if (Issues.SelectedItem is Issue issue)
-            await Plan(issue);
+            await Plan(RepairFor(issue));
     }
-    internal async Task Plan(Issue? issue)
+    internal async Task Plan(Issue? issue, bool allReturns = false)
     {
+        if (pendingCut || stale || preview != null) return;
         await Run("Проверка исправлений…", async ct =>
         {
-            var plan = await Task.Run(() => review!.Prepare(issue, ct), ct);
+            var plan = await Task.Run(() => allReturns ? review!.PrepareReturns(ct) : review!.Prepare(issue, ct), ct);
             ct.ThrowIfCancellationRequested();
             preview = plan;
+            PropertiesPanel.ScrollToTop();
+            ReturnsButton.IsEnabled = false;
             Commands.IsEnabled = SaveTools.IsEnabled = Layers.IsEnabled = Filter.IsEnabled = Issues.IsEnabled = CleanButton.IsEnabled = Compare.IsEnabled = false;
             Fix.Visibility = CancelPreview.Visibility = Overlay.Visibility = Visibility.Visible;
             Fix.Content = "Подтвердить изменения";
             var ids = plan.Changes.SelectMany(c => c.Affected).ToHashSet();
             View.Objects = plan.After.State.Entities;
             View.Ghost = plan.Before.State.Entities.Where(o => ids.Contains(o.Id)).ToArray();
+            View.ReturnMarkers = allReturns ? plan.Changes.Select(c => c.To!.Value).ToArray() : [];
             View.Selected = ids.ToArray();
             View.Markers = plan.After.Check.Issues;
             View.Focused = issue;
             foreach (var o in View.Ghost)
                 View.Hidden.Remove(o.Layer);
-            OverlayText.Text = "Предпросмотр   •   пунктир — до, бирюзовый — после";
+            OverlayText.Text = allReturns ? "Предпросмотр   •   жёлтым отмечены места возвратов" :
+                "Предпросмотр   •   пунктир — до, бирюзовый — после";
             DetailTitle.Text = "Предпросмотр";
+            var lengthChange = allReturns || issue?.Fix == ActionKind.TrimReturn
+                ? $"Длина резки   {plan.Before.Check.Metrics.CutLengthMm:0.###} → {plan.After.Check.Metrics.CutLengthMm:0.###} мм\n" : "";
             Detail.Text = $"Замечания   {plan.Before.Check.Issues.Length} → {plan.After.Check.Issues.Length}\n" +
+                lengthChange +
                 $"Изменения   {plan.Changes.Length}\nОтклонение   {plan.Changes.Max(c => c.DeviationMm):0.########} мм\n" +
                 string.Join("\n", plan.Changes.Take(6).Select(c => c.Description)) + (plan.Changes.Length > 6 ? "\n…" : "");
             SetStats(plan.After);
@@ -515,7 +581,7 @@ public partial class MainWindow : Window
     }
     async void SaveReport(object sender, RoutedEventArgs e)
     {
-        if (review == null)
+        if (review == null || pendingCut)
             return;
         var picker = new SaveFileDialog { Filter = "Отчёт JSON|*.json", FileName = Path.GetFileNameWithoutExtension(review.Document.Path) + "_review.json", OverwritePrompt = false };
         if (picker.ShowDialog(this) == true)
@@ -523,7 +589,7 @@ public partial class MainWindow : Window
     }
     async void Export(object sender, RoutedEventArgs e)
     {
-        if (review == null)
+        if (review == null || pendingCut)
             return;
         bool draft = review.Current.Check.Blocking;
         if (draft && !Confirm("Остались ошибки. Сохранить промежуточный DXF со статусом «Требует исправления»?"))

@@ -37,10 +37,31 @@ class Program
         {
             try
             {
+                if (w.Icon is not BitmapFrame { Decoder: IconBitmapDecoder decoder } ||
+                    !decoder.Frames.Select(frame => frame.PixelWidth).Order().SequenceEqual(new[] { 16, 20, 24, 32, 40, 48, 64, 96, 128, 256 }))
+                    throw new Exception("Missing window icon sizes");
                 Capture("welcome");
+                var single = Path.Combine(dir.FullName, "single-layer.dxf");
+                File.WriteAllText(single, ("0 SECTION 2 HEADER 9 $ACADVER 1 AC1027 9 $INSUNITS 70 4 0 ENDSEC " +
+                    "0 SECTION 2 ENTITIES 0 CIRCLE 8 0 10 0 20 0 40 10 0 ENDSEC 0 EOF").Replace(' ', '\n'));
+                await w.LoadDrawing(single);
+                var length = w.CutLength.Text;
+                if (!length.Contains($"{20 * Math.PI:0.###} мм") || !w.FillButton.IsEnabled ||
+                    w.ExportButton.IsEnabled || w.SaveTools.IsEnabled || !w.SetupButton.IsVisible || w.Issues.Items.Count != 0)
+                    throw new Exception("Expected preliminary measurements before role confirmation");
+                w.MaterialList.SelectedIndex = 1;
+                w.ThicknessInput.Text = "3";
+                var mass = w.Mass.Text;
+                Click(w.SetupButton);
+                if (w.CutLength.Text != length || mass.Contains("—") || w.Mass.Text != mass ||
+                    !w.ExportButton.IsEnabled || !w.SaveTools.IsEnabled || w.SetupButton.IsVisible)
+                    throw new Exception("Role confirmation should retain measurements and enable export");
+                await w.LoadDrawing(single);
+                if (w.ExportButton.IsEnabled || !w.SetupButton.IsVisible || !w.Mass.Text.Contains("—"))
+                    throw new Exception("Role confirmation and sheet must be local to each drawing");
                 var sample = Path.Combine(AppContext.BaseDirectory, "Plate.dxf");
                 await w.LoadDrawing(sample);
-                if (w.ExportButton.IsEnabled)
+                if (w.ExportButton.IsEnabled || !w.SaveTools.IsEnabled || !w.SetupButton.IsVisible)
                     throw new Exception("Layer roles must be assigned first");
                 var dialog = new ProfileWindow(Dxf.Open(sample), new(new())) { Owner = w, ShowActivated = false };
                 dialog.Show();
@@ -52,6 +73,13 @@ class Program
                 if (w.Issues.Items.Count != 5)
                     throw new Exception("Expected 5 issues, got " + w.Issues.Items.Count);
                 Capture("plate");
+                var overlap = w.Issues.Items.Cast<Issue>().Single(i => i.Code == "GEO-002");
+                w.Issues.SelectedItem = overlap;
+                if (overlap.OverlapSpan is not { } span || (w.View.Screen(span.From) - w.View.Screen(span.To)).Length < 80)
+                    throw new Exception("Selection should zoom to the shared interval");
+                Capture("overlap");
+                w.Issues.SelectedItem = null;
+                w.View.Fit();
                 if (w.Mass.Text != "Масса   —" || w.FillButton.IsEnabled)
                     throw new Exception("Open plate should not have material fill or mass");
                 var initialLength = w.CutLength.Text;
@@ -87,7 +115,9 @@ class Program
                 Capture("cleanup");
                 Click(w.Fix);
                 w.Issues.SelectedIndex = 0;
-                await w.Plan((Issue)w.Issues.SelectedItem);
+                if (w.Issues.SelectedItem is not Issue gap || gap.Code != "GEO-005")
+                    throw new Exception("Expected the remaining gap after cleanup");
+                await w.Plan(gap);
                 Capture("gap");
                 Click(w.Fix);
                 if (w.Issues.Items.Count != 0)
