@@ -1,0 +1,63 @@
+name: Windows x64
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build solution
+        run: dotnet build DXFDoctor.slnx -c Release -m:1
+      - name: Run tests
+        run: dotnet test Tests -c Release --no-build --logger 'trx;LogFileName=tests.trx' --results-directory artifacts/tests
+      - name: Read, repair and export the sample; check large drawings
+        run: dotnet run --project Bench -c Release --no-build -- Samples
+      - name: Exercise WPF windows and capture screenshots
+        timeout-minutes: 5
+        run: dotnet run --project Smoke -c Release --no-build
+      - name: Save Windows test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-checks-${{ github.sha }}
+          retention-days: 7
+          path: |
+            artifacts/tests/*.trx
+            artifacts/*.png
+            artifacts/verified/Plate_checked.*
+      - name: Publish desktop and CLI in the portable archive
+        run: ./package.ps1
+      - name: Install WiX
+        run: dotnet tool install wix --tool-path artifacts/wix4 --version 4.0.6
+      - name: Build per-user MSI
+        run: ./Installer/Build.ps1
+      - name: Verify MSI contents, registration and SHA-256
+        run: ./Installer/Verify.ps1
+      - name: Save packages for manual release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DXFDoctor-win-x64-${{ github.sha }}
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            dist/DXFDoctor-*-win-x64.msi
+            dist/DXFDoctor-*-win-x64.zip
+            dist/SHA256SUMS.txt
