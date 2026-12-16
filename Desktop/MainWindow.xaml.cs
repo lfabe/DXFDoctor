@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     Revision? saved;
     bool stale;
     bool pendingCut;
+    bool restartingForUpdate;
     static readonly string Settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DXFDoctor", "laser.json");
     public MainWindow() : this(Path.Combine(Path.GetDirectoryName(Settings)!, "indicators.json")) { }
     internal MainWindow(string indicatorSettingsPath)
@@ -52,7 +53,10 @@ public partial class MainWindow : Window
         };
         Closing += (_, e) =>
         {
-            if (cancel != null)
+            if (restartingForUpdate) return; // Leave was approved immediately before the installer acknowledged.
+            if (OwnedWindows.OfType<HelpWindow>().Any(w => w.HandingOff))
+                e.Cancel = true;
+            else if (cancel != null)
             {
                 cancel.Cancel();
                 e.Cancel = true;
@@ -74,10 +78,11 @@ public partial class MainWindow : Window
         Overlay.Visibility = Visibility.Visible;
         OverlayText.Text = "Исходный файл изменён или недоступен";
     }
-    bool Confirm(string text) => MessageBox.Show(this, text, "DXF Doctor", MessageBoxButton.YesNo,
+    bool Confirm(string text) => Confirm(this, text);
+    internal static bool Confirm(Window owner, string text) => MessageBox.Show(owner, text, "DXF Doctor", MessageBoxButton.YesNo,
         MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
-    bool Leave() => review == null || !review.CanUndo || review.Current.State == saved?.State ||
-        Confirm("В сеансе есть неэкспортированные изменения. Закрыть чертёж и потерять их?");
+    internal bool Leave(Func<string, bool>? confirm = null) => review == null || !review.CanUndo || review.Current.State == saved?.State ||
+        (confirm ?? Confirm)("В сеансе есть неэкспортированные изменения. Закрыть чертёж и потерять их?");
     void Alert(string message) => MessageBox.Show(this, message, "DXF Doctor", MessageBoxButton.OK, MessageBoxImage.Information);
     async Task Run(string name, Func<CancellationToken, Task> work)
     {

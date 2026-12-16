@@ -5,6 +5,40 @@ Set-Location (Split-Path $PSScriptRoot -Parent)
 $target = (Resolve-Path 'dist/DXFDoctor').Path
 $version = [Reflection.AssemblyName]::GetAssemblyName("$target/DXFDoctor.dll").Version.ToString(3)
 $msi = "dist/DXFDoctor-$version-win-x64.msi"
+# Read the compiled sequence, not a reconstructed MajorUpgrade element. Removal
+# before InstallInitialize cannot be rolled back if the new install fails.
+$engine = New-Object -ComObject WindowsInstaller.Installer
+$db = $view = $property = $payloadRow = $null
+try {
+    $db = $engine.OpenDatabase((Resolve-Path -LiteralPath $msi).Path, 0)
+    $view = $db.OpenView('SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`')
+    $view.Execute()
+    $seq = @{}
+    while ($null -ne ($row = $view.Fetch())) {
+        $seq[$row.StringData(1)] = $row.IntegerData(2)
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($row)
+    }
+    $view.Close()
+    if (!($seq.InstallInitialize -gt 0 -and
+          $seq.InstallInitialize -lt $seq.RemoveExistingProducts -and
+          $seq.RemoveExistingProducts -lt $seq.ProcessComponents)) {
+        throw 'MSI must remove previous versions after InstallInitialize and before ProcessComponents.'
+    }
+    $property = $db.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''DXFDoctorPayloadHash''')
+    $property.Execute()
+    $payloadRow = $property.Fetch()
+    if ($null -eq $payloadRow -or $payloadRow.StringData(1) -ne (Get-FileHash "$target/DXFDoctor.payload").Hash) {
+        throw 'MSI does not bind the published file inventory.'
+    }
+    $property.Close()
+    Write-Output "MSI transaction: InstallInitialize $($seq.InstallInitialize), RemoveExistingProducts $($seq.RemoveExistingProducts), ProcessComponents $($seq.ProcessComponents)."
+}
+finally {
+    foreach ($com in $payloadRow, $property, $view, $db, $engine) {
+        if ($null -ne $com) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($com) }
+    }
+}
+
 $test = New-Item -ItemType Directory -Path ("artifacts/verify-" + [guid]::NewGuid().ToString('N'))
 $xml = Join-Path $test.FullName 'Product.wxs'
 $payload = Join-Path $test.FullName 'payload'

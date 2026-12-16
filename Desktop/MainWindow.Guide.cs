@@ -10,6 +10,24 @@ public partial class MainWindow
     int step;
 
     void ShowHelp(object sender, RoutedEventArgs e) => Guide.Show(this);
+    internal string? UpdateBlockReason(HelpWindow help)
+    {
+        // F1 works in every dialog and while a background operation is running.
+        if (teaching || Owner != null || Application.Current.MainWindow != this || !IsVisible)
+            return "Для обновления откройте справку из главного окна.";
+        if (cancel != null) return "Дождитесь завершения текущей операции.";
+        if (preview != null) return "Подтвердите или отмените изменения в предпросмотре.";
+        if (Application.Current.Windows.Cast<Window>().Any(w => w.IsVisible && w != this && w != help))
+            return "Закройте остальные окна DXF Doctor и повторите проверку.";
+        return null;
+    }
+
+    internal void ShutdownForUpdate()
+    {
+        restartingForUpdate = true;
+        Application.Current.Shutdown();
+    }
+
     internal string HelpKey()
     {
         if (review == null) return "start";

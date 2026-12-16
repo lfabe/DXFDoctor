@@ -4,16 +4,21 @@
  <DockPanel Background="White">
   <Border DockPanel.Dock="Top" Background="#101D2D" Padding="18,14">
    <DockPanel>
-    <Button Content="Закрыть" Style="{StaticResource Tool}" DockPanel.Dock="Right" IsCancel="True"/>
+    <Button x:Name="CloseButton" Content="Закрыть" Style="{StaticResource Tool}" DockPanel.Dock="Right" IsCancel="True"/>
     <TextBlock Text="Справка" Foreground="White" FontWeight="SemiBold" FontSize="21" VerticalAlignment="Center"/>
     <TextBlock Name="VersionLabel" Foreground="#A8DCD8" Margin="14,0" VerticalAlignment="Center"/>
    </DockPanel>
   </Border>
   <Border DockPanel.Dock="Bottom" Background="#EFF4F7" Padding="14,10">
    <DockPanel>
-    <Button DockPanel.Dock="Right" x:Name="UpdateButton" Click="Check" Content="Проверить обновления" ToolTip="Запросить последнюю стабильную версию на GitHub"/>
-    <Button DockPanel.Dock="Right" Name="ReleaseButton" Content="Открыть релиз ↗" Click="OpenRelease" Visibility="Collapsed" Style="{StaticResource Primary}"/>
-    <TextBlock Name="UpdateStatus" Style="{StaticResource Muted}" Margin="6,0,8,0" Text="Справка доступна без сети. Обновления проверяются вручную через GitHub." VerticalAlignment="Center"/>
+    <Button DockPanel.Dock="Right" VerticalAlignment="Center" x:Name="UpdateButton" Click="Check" Content="Проверить обновления" ToolTip="Запросить последнюю стабильную версию на GitHub"/>
+    <Button DockPanel.Dock="Right" VerticalAlignment="Center" Name="ReleaseButton" Content="Обновить" Click="InstallUpdate" Visibility="Collapsed" Style="{StaticResource Primary}" ToolTip="Скачать обновление, проверить контрольную сумму и перезапустить DXF Doctor"/>
+    <Button DockPanel.Dock="Right" VerticalAlignment="Center" Name="CancelUpdateButton" Content="Отменить загрузку" Click="CancelDownload" Visibility="Collapsed"/>
+    <StackPanel Margin="6,0,8,0" VerticalAlignment="Center">
+     <TextBlock Name="UpdateStatus" Style="{StaticResource Muted}" Text="Справка доступна без сети. Обновления проверяются вручную через GitHub." AutomationProperties.LiveSetting="Polite"/>
+     <TextBlock Name="UpdateNotice" Style="{StaticResource Muted}" Visibility="Collapsed"/>
+     <ProgressBar Name="UpdateProgress" Height="6" Margin="0,7,0,0" Visibility="Collapsed" Foreground="{StaticResource Teal}" AutomationProperties.Name="Загрузка обновления"/>
+    </StackPanel>
    </DockPanel>
   </Border>
   <Grid>

@@ -39,7 +39,8 @@ $wxs.Add('<ComponentGroup Id="PublishFiles">')
 foreach ($id in $components) { $wxs.Add(('<ComponentRef Id="{0}"/>' -f $id)) }
 $wxs.Add('</ComponentGroup></Fragment></Wix>')
 Set-Content -LiteralPath $source -Value $wxs -Encoding utf8
-& $Wix build Installer/Doctor.wxs $source -arch x64 -d "Version=$version" -pdbtype none -out $msi
+$digest = (Get-FileHash -LiteralPath "$target/DXFDoctor.payload" -Algorithm SHA256).Hash.ToLowerInvariant()
+& $Wix build Installer/Doctor.wxs $source -arch x64 -d "Version=$version" -d "PayloadHash=$digest" -pdbtype none -out $msi
 if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
 $archive = "dist/DXFDoctor-$version-win-x64.zip"
 Get-FileHash -Algorithm SHA256 -LiteralPath $archive,$msi | ForEach-Object {

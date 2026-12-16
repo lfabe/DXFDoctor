@@ -2,9 +2,10 @@
   <Package Name="DXF Doctor" Manufacturer="lfabe" Language="1049" Codepage="1251"
            Version="$(Version)" Scope="perUser" UpgradeCode="88F17F97-B32A-4080-ABFA-C5703B2F358B">
     <SummaryInformation Description="DXF Doctor" Manufacturer="lfabe" Codepage="1251"/>
-    <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия DXF Doctor."/>
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="Уже установлена более новая версия DXF Doctor."/>
     <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
     <Icon Id="Doctor.ico" SourceFile="Desktop\Assets\DXFDoctor.ico"/>
+    <Property Id="DXFDoctorPayloadHash" Value="$(PayloadHash)"/>
     <Property Id="ARPPRODUCTICON" Value="Doctor.ico"/>
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/lfabe/DXFDoctor"/>
     <Property Id="ARPNOMODIFY" Value="1"/>
