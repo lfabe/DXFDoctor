@@ -31,13 +31,29 @@ function Record([string]$message) {
     Add-Content -LiteralPath $report -Value $message -Encoding utf8
 }
 
-function Invoke-Installer($action, $path) {
-    $log = Join-Path $work "msi-$action.log"
-    $p = Start-Process "$env:SystemRoot\System32\msiexec.exe" -PassThru -Wait -ArgumentList "/$action `"$path`" /qn /norestart /L*v `"$log`""
-    if ($p.ExitCode -ne 0) {
-        Select-String -LiteralPath $log -Pattern 'Return value 3' -Context 6,1
-        throw "msiexec /$action $path exited $($p.ExitCode)"
+function Invoke-Installer([ValidateSet('i','x')][string]$action, [string]$path) {
+    # Windows Installer may accept / as an option separator, not a path
+    # separator. Get-Item checks the file exists; GetFullPath canonicalizes it.
+    $package = [IO.Path]::GetFullPath((Get-Item -LiteralPath $path).FullName)
+    $log = [IO.Path]::GetFullPath((Join-Path $work "msi-$action.log"))
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path ([Environment]::SystemDirectory) 'msiexec.exe'))
+    $start.WorkingDirectory = [IO.Path]::GetDirectoryName($package)
+    $start.UseShellExecute = $false
+    foreach ($argument in "/$action", $package, '/qn', '/norestart', '/L*v', $log) {
+        $start.ArgumentList.Add($argument)
     }
+    $p = [Diagnostics.Process]::Start($start)
+    try {
+        if (!$p.WaitForExit(120000)) { $p.Kill(); throw "msiexec /$action timed out: $package" }
+        if ($p.ExitCode -ne 0) {
+            if (Test-Path -LiteralPath $log -PathType Leaf) {
+                Get-Content -LiteralPath $log -Tail 70 | ForEach-Object { Write-Host $_ }
+            }
+            else { Write-Host "Windows Installer did not create $log" }
+            throw "msiexec /$action $package exited $($p.ExitCode)"
+        }
+    }
+    finally { $p.Dispose() }
 }
 
 function Assert-Installed($version) {
