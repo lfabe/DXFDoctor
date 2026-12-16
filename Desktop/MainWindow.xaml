@@ -3,7 +3,41 @@
  Title="DXF Doctor" Width="1370" Height="850" MinWidth="1000" MinHeight="610" WindowStartupLocation="CenterScreen" Style="{StaticResource {x:Type Window}}"
  AllowDrop="True" Drop="DropFile" PreviewKeyDown="OnKey" Background="#F1F5F8">
  <Window.Resources>
-  <ResourceDictionary Source="Assets/Brand.xaml"/>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="Assets/Brand.xaml"/>
+   </ResourceDictionary.MergedDictionaries>
+   <Style x:Key="CopyNumber" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+    <Setter Property="FontSize" Value="15"/>
+    <Setter Property="FontWeight" Value="Normal"/>
+    <Setter Property="Background" Value="#D4EEE9"/>
+    <Setter Property="Foreground" Value="{StaticResource Teal}"/>
+    <Setter Property="Padding" Value="6,5"/>
+    <Setter Property="Margin" Value="5,1,0,1"/>
+    <Setter Property="Content" Value="&#xE8C8;"/>
+    <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+   </Style>
+   <Style x:Key="PanelTab" TargetType="TabItem">
+    <Setter Property="Template">
+     <Setter.Value>
+      <ControlTemplate TargetType="TabItem">
+       <Border x:Name="Bar" Cursor="Hand" Padding="8,6" CornerRadius="4,4,0,0" BorderThickness="0,0,0,2" Background="Transparent">
+        <ContentPresenter x:Name="Caption" ContentSource="Header" TextElement.FontSize="13" TextElement.FontWeight="SemiBold"
+                          TextElement.Foreground="{StaticResource Sub}" HorizontalAlignment="Center"/>
+       </Border>
+       <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bar" Property="Background" Value="#EFF3F7"/></Trigger>
+        <Trigger Property="IsSelected" Value="True">
+         <Setter TargetName="Caption" Property="TextElement.Foreground" Value="{StaticResource Teal}"/>
+         <Setter TargetName="Bar" Property="BorderBrush" Value="{StaticResource Teal}"/>
+        </Trigger>
+       </ControlTemplate.Triggers>
+      </ControlTemplate>
+     </Setter.Value>
+    </Setter>
+   </Style>
+  </ResourceDictionary>
  </Window.Resources>
  <Grid>
   <DockPanel x:Name="Shell">
@@ -45,21 +79,26 @@
      <Border DockPanel.Dock="Bottom" Padding="16,8" Background="White" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0">
       <DockPanel>
        <TextBlock x:Name="StatusText" DockPanel.Dock="Right" FontWeight="SemiBold" Margin="12,0,0,0"/>
+       <TextBlock x:Name="Feedback" DockPanel.Dock="Right" Foreground="{StaticResource Teal}" Margin="8,0,0,0" AutomationProperties.LiveSetting="Polite"/>
        <TextBlock x:Name="FileText" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Sub}"/>
       </DockPanel>
      </Border>
      <Grid>
       <Grid.ColumnDefinitions>
-       <ColumnDefinition Width="265"/><ColumnDefinition Width="*"/><ColumnDefinition Width="270"/>
+       <ColumnDefinition Width="265"/><ColumnDefinition Width="*"/><ColumnDefinition Width="294"/>
       </Grid.ColumnDefinitions>
-      <DockPanel Background="White">
-       <StackPanel DockPanel.Dock="Top" Margin="14,16,14,8">
+      <Grid Background="White">
+       <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/><RowDefinition Height="2*"/>
+        <RowDefinition Height="Auto"/><RowDefinition Height="*" MaxHeight="116"/>
+       </Grid.RowDefinitions>
+       <StackPanel Margin="14,10,14,6">
         <TextBlock Text="Диагностика" Style="{StaticResource H}"/>
-        <TextBlock x:Name="Counts" Margin="0,6,0,12" Style="{StaticResource Muted}"/>
-        <Border x:Name="SetupPanel" Background="#E8F6F3" CornerRadius="7" Padding="10" Margin="0,0,0,10" Visibility="Collapsed">
+        <TextBlock x:Name="Counts" Margin="0,4,0,6" Style="{StaticResource Muted}"/>
+        <Border x:Name="SetupPanel" Background="#E8F6F3" CornerRadius="7" Padding="8,6" Margin="0,0,0,6" Visibility="Collapsed">
          <StackPanel>
           <TextBlock x:Name="SetupHint" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8"/>
-          <Button x:Name="SetupButton" Style="{StaticResource Primary}" Click="CompleteSetup" Margin="0"/>
+          <Button x:Name="SetupButton" Padding="8,5" Style="{StaticResource Primary}" Click="CompleteSetup" Margin="0"/>
          </StackPanel>
         </Border>
         <ComboBox x:Name="Filter" SelectedIndex="0" SelectionChanged="FilterChanged">
@@ -68,20 +107,21 @@
         <ComboBoxItem>Можно исправить</ComboBoxItem><ComboBoxItem>Технологичность · DFM</ComboBoxItem>
         </ComboBox>
        </StackPanel>
-       <StackPanel DockPanel.Dock="Bottom" Margin="12,8,12,12">
-        <Button x:Name="ReturnsButton" Style="{StaticResource Primary}" Click="TrimReturns" Visibility="Collapsed"
+       <StackPanel Grid.Row="2" Margin="12,4,12,0">
+        <Button x:Name="ReturnsButton" Padding="8,5" Style="{StaticResource Primary}" Click="TrimReturns" Visibility="Collapsed"
                 ToolTip="Предпросмотр удаления возвратов с повторной проверкой контуров"/>
-        <Button Content="Групповая очистка" x:Name="CleanButton" Click="Clean" ToolTip="Предпросмотр точных дубликатов и наложений"/>
-        <Button Content="Оптимизация…" Name="OptimizeButton" Click="OptimizeClick" ToolTipService.ShowOnDisabled="True"/>
-        <Button Content="Маркировка…" Name="MarkButton" Click="MarkClick" ToolTipService.ShowOnDisabled="True"/>
-        <Separator Margin="0,12"/>
-        <DockPanel Margin="2,0,2,6">
+        <Button Content="Групповая очистка" x:Name="CleanButton" Padding="8,5" Click="Clean" ToolTip="Предпросмотр точных дубликатов и наложений"/>
+        <UniformGrid Columns="2">
+         <Button Content="Оптимизация…" FontSize="13" Padding="4,6" Name="OptimizeButton" Click="OptimizeClick" ToolTipService.ShowOnDisabled="True"/>
+         <Button Content="Маркировка…" FontSize="13" Padding="4,6" Name="MarkButton" Click="MarkClick" ToolTipService.ShowOnDisabled="True"/>
+        </UniformGrid>
+        <DockPanel Margin="2,5,2,1">
          <Button Content="Роли…" DockPanel.Dock="Right" Padding="8,4" Click="Configure"/>
          <TextBlock Text="Слои" Style="{StaticResource H}" VerticalAlignment="Center"/>
         </DockPanel>
-        <ScrollViewer MaxHeight="116" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Layers"/></ScrollViewer>
        </StackPanel>
-       <Grid>
+       <ScrollViewer Grid.Row="3" Margin="12,0,12,4" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Layers"/></ScrollViewer>
+       <Grid Grid.Row="1">
         <TextBlock Name="NoIssues" Text="Нет замечаний" HorizontalAlignment="Center" Margin="0,24" Style="{StaticResource Muted}"/>
         <ListBox x:Name="Issues" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
          HorizontalContentAlignment="Stretch" SelectionChanged="SelectIssue" Margin="5,0">
@@ -122,7 +162,7 @@
          </DataTemplate></ListBox.ItemTemplate>
         </ListBox>
        </Grid>
-      </DockPanel>
+      </Grid>
       <DockPanel Grid.Column="1" Background="#101D2D">
        <WrapPanel DockPanel.Dock="Top" Margin="9,9,5,4">
         <Button Style="{StaticResource Tool}" Content="Вписать" Click="Fit" ToolTip="F · двойной щелчок"/>
@@ -151,55 +191,97 @@
         </Border>
        </Grid>
       </DockPanel>
-      <ScrollViewer x:Name="PropertiesPanel" Grid.Column="2" Background="White" VerticalScrollBarVisibility="Auto">
-       <StackPanel Margin="16">
-        <DockPanel><Button Content="?" DockPanel.Dock="Right" Click="ShowHelp" Padding="8,3" VerticalAlignment="Top" ToolTip="Пояснить текущую задачу · F1" AutomationProperties.Name="Справка по текущей задаче"/><TextBlock x:Name="DetailTitle" Style="{StaticResource H}"/></DockPanel>
-        <TextBlock x:Name="Detail" Margin="0,9,0,12" TextWrapping="Wrap" LineHeight="21"/>
-        <Button x:Name="Fix" Style="{StaticResource Primary}" Click="Repair" Content="Предпросмотр"/>
-        <Button x:Name="CancelPreview" Click="Discard" Content="Отменить просмотр" Visibility="Collapsed"/>
-        <Separator Margin="0,16"/>
-        <TextBlock Style="{StaticResource H}" Text="Показатели" x:Name="StatsTitle"/>
-        <Border Background="#E8F6F3" CornerRadius="7" Padding="10,7" Margin="0,9,0,9">
+      <Border Grid.Column="2" Background="White" Padding="10,8">
+       <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="2,0,0,5">
+         <ComboBox x:Name="PrecisionBox" DockPanel.Dock="Right" Width="68" MinHeight="26" FontSize="13" Padding="5,2"
+                   AutomationProperties.Name="Знаков после запятой" ToolTip="Знаков после запятой. Авто: до трёх. На расчёты и отчёты не влияет."/>
+         <TextBlock DockPanel.Dock="Right" Text="Знаков" VerticalAlignment="Center" FontSize="12" Margin="4,0,6,0" Foreground="{StaticResource Sub}"/>
+         <TextBlock x:Name="StatsTitle" Style="{StaticResource H}" VerticalAlignment="Center"/>
+        </DockPanel>
+        <Border DockPanel.Dock="Top" Background="#E8F6F3" CornerRadius="7" Padding="9,4" Margin="0,0,0,5">
          <StackPanel>
-          <TextBlock x:Name="CutLength" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource Teal}"
-                     ToolTip="Сумма длин на слоях резки. Дубликаты и наложения учитываются до очистки."/>
-          <TextBlock x:Name="Mass" Margin="0,3,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource Teal}"/>
-          <TextBlock Name="CostTotal" Margin="0,4,0,0" TextWrapping="Wrap" FontWeight="Bold" Foreground="{StaticResource Teal}"/>
-          <TextBlock Name="CostNotes" Margin="0,3,0,0" Style="{StaticResource Muted}"/>
+          <DockPanel>
+           <Button x:Name="CopyLength" Style="{StaticResource CopyNumber}" DockPanel.Dock="Right" Click="CopyIndicator" AutomationProperties.Name="Копировать длину резки"/>
+           <TextBlock x:Name="CutLength" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource Teal}"
+                      ToolTip="Сумма длин на слоях резки. Дубликаты и наложения учитываются до очистки."/>
+          </DockPanel>
+          <DockPanel>
+           <Button x:Name="CopyMass" Style="{StaticResource CopyNumber}" DockPanel.Dock="Right" Click="CopyIndicator" AutomationProperties.Name="Копировать массу"/>
+           <TextBlock x:Name="Mass" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource Teal}"/>
+          </DockPanel>
+          <TextBlock Name="CostTotal" Margin="0,2,0,1" TextWrapping="Wrap" FontWeight="Bold" Foreground="{StaticResource Teal}" ToolTip="Подробности на вкладке «Сводка»"/>
          </StackPanel>
         </Border>
-        <ItemsControl x:Name="Indicators" FontSize="13">
-         <ItemsControl.ItemTemplate><DataTemplate>
-          <DockPanel Margin="0,2">
-           <TextBlock Text="{Binding Value}" DockPanel.Dock="Right" FontWeight="SemiBold" MaxWidth="123" TextWrapping="Wrap" TextAlignment="Right"/>
-           <TextBlock Text="{Binding Key}" Foreground="{StaticResource Sub}" TextWrapping="Wrap"/>
+        <DockPanel DockPanel.Dock="Bottom">
+         <Button x:Name="CancelPreview" Padding="8,8" DockPanel.Dock="Right" Click="Discard" Content="Отмена" Visibility="Collapsed" ToolTip="Отменить просмотр · Esc"/>
+         <Button x:Name="Fix" Padding="8,8" Style="{StaticResource Primary}" Click="Repair" Content="Предпросмотр" Visibility="Collapsed"/>
+        </DockPanel>
+        <TabControl BorderThickness="0" Padding="0,5,0,0" Background="White" ItemContainerStyle="{StaticResource PanelTab}">
+         <TabItem x:Name="PartTab" Header="Деталь" ToolTip="Размеры, площадь и материал">
+          <DockPanel Margin="2,0">
+           <StackPanel DockPanel.Dock="Bottom">
+            <DockPanel Margin="0,5,0,0">
+             <TextBlock Text="Материал" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
+             <ComboBox x:Name="MaterialList" FontSize="13" SelectionChanged="MaterialChanged" ToolTip="Справочные плотности. Уточните значение для вашей марки."/>
+            </DockPanel>
+            <Grid Margin="0,4,0,0">
+             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+             <StackPanel Margin="0,0,4,0">
+              <TextBlock Text="Толщина, мм" FontSize="12" Margin="0,0,0,2"/>
+              <TextBox x:Name="ThicknessInput" TextChanged="SheetChanged" MaxLength="12" AutomationProperties.Name="Толщина в миллиметрах"/>
+             </StackPanel>
+             <StackPanel Grid.Column="1" Margin="4,0,0,0">
+              <TextBlock Text="Плотность, кг/м³" FontSize="12" Margin="0,0,0,2"/>
+              <TextBox x:Name="DensityInput" TextChanged="SheetChanged" MaxLength="12" AutomationProperties.Name="Плотность в кг/м³"/>
+             </StackPanel>
+            </Grid>
+            <TextBlock Name="SheetHint" Margin="0,3,0,0" Style="{StaticResource Muted}" FontSize="12"/>
+           </StackPanel>
+           <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+             <ItemsControl x:Name="Indicators" FontSize="13">
+              <ItemsControl.ItemTemplate><DataTemplate>
+               <DockPanel Margin="0,0,0,1">
+                <TextBlock Text="{Binding Value}" DockPanel.Dock="Right" FontWeight="SemiBold" MaxWidth="156" TextWrapping="Wrap" TextAlignment="Right"/>
+                <TextBlock Text="{Binding Key}" Foreground="{StaticResource Sub}" TextWrapping="Wrap"/>
+               </DockPanel>
+              </DataTemplate></ItemsControl.ItemTemplate>
+             </ItemsControl>
+             <TextBlock x:Name="StockHint" Margin="0,3,0,0" FontSize="12" Foreground="{StaticResource Sub}" TextWrapping="Wrap"/>
+            </StackPanel>
+           </ScrollViewer>
           </DockPanel>
-         </DataTemplate></ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <TextBlock x:Name="StockHint" Margin="0,5,0,2" FontSize="12" Foreground="{StaticResource Sub}" TextWrapping="Wrap"/>
-        <TextBlock x:Name="DfmHint" Margin="0,4" FontWeight="SemiBold" TextWrapping="Wrap"/>
-        <TextBlock Text="Материал" FontWeight="SemiBold" Margin="0,10,0,5"/>
-        <ComboBox x:Name="MaterialList" SelectionChanged="MaterialChanged" ToolTip="Справочные плотности. Уточните значение для вашей марки."/>
-        <Grid Margin="0,7,0,0">
-         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-         <StackPanel Margin="0,0,4,0">
-          <TextBlock Text="Толщина, мм" FontSize="12" Margin="0,0,0,3"/>
-          <TextBox x:Name="ThicknessInput" TextChanged="SheetChanged" MaxLength="12" AutomationProperties.Name="Толщина в миллиметрах"/>
-         </StackPanel>
-         <StackPanel Grid.Column="1" Margin="4,0,0,0">
-          <TextBlock Text="Плотность, кг/м³" FontSize="12" Margin="0,0,0,3"/>
-          <TextBox x:Name="DensityInput" TextChanged="SheetChanged" MaxLength="12" AutomationProperties.Name="Плотность в кг/м³"/>
-         </StackPanel>
-        </Grid>
-        <TextBlock Name="SheetHint" Margin="0,5,0,0" Style="{StaticResource Muted}"/>
-        <Expander Header="Геометрия и слои" Margin="0,12,0,0">
-         <TextBlock x:Name="Stats" Margin="0,5,0,0" Style="{StaticResource Muted}" LineHeight="21"/>
-        </Expander>
-        <Separator Margin="0,16"/>
-        <TextBlock Text="Журнал изменений" Style="{StaticResource H}"/>
-        <TextBlock Name="Journal" Style="{StaticResource Muted}" Margin="0,10,0,0" LineHeight="21"/>
-       </StackPanel>
-      </ScrollViewer>
+         </TabItem>
+         <TabItem x:Name="SelectionTab" Header="Свойства" ToolTip="Выбранный объект, замечание или предпросмотр">
+          <ScrollViewer x:Name="DetailScroll" VerticalScrollBarVisibility="Auto">
+           <StackPanel Margin="2,3">
+            <DockPanel>
+             <Button Content="?" DockPanel.Dock="Right" Click="ShowHelp" Padding="8,3" VerticalAlignment="Top" ToolTip="Пояснить текущую задачу · F1" AutomationProperties.Name="Справка по текущей задаче"/>
+             <TextBlock x:Name="DetailTitle" Style="{StaticResource H}" FontSize="16"/>
+            </DockPanel>
+            <TextBlock x:Name="Detail" Margin="0,7,0,4" TextWrapping="Wrap" LineHeight="20"/>
+           </StackPanel>
+          </ScrollViewer>
+         </TabItem>
+         <TabItem x:Name="SummaryTab" Header="Сводка" ToolTip="Стоимость, DFM, геометрия и слои">
+          <ScrollViewer x:Name="SummaryScroll" VerticalScrollBarVisibility="Auto">
+           <StackPanel Margin="2,3">
+            <TextBlock Name="CostNotes" Margin="0,0,0,8" Style="{StaticResource Muted}"/>
+            <TextBlock x:Name="DfmHint" Margin="0,0,0,8" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock Text="Геометрия и слои" Style="{StaticResource H}" FontSize="16"/>
+            <TextBlock x:Name="Stats" Margin="0,5,0,0" Style="{StaticResource Muted}" LineHeight="21"/>
+           </StackPanel>
+          </ScrollViewer>
+         </TabItem>
+         <TabItem x:Name="JournalTab" Header="Журнал" ToolTip="Журнал изменений">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+           <TextBlock Name="Journal" Style="{StaticResource Muted}" Margin="2,3" LineHeight="21"/>
+          </ScrollViewer>
+         </TabItem>
+        </TabControl>
+       </DockPanel>
+      </Border>
      </Grid>
     </DockPanel>
     <Grid x:Name="Welcome" Background="#101D2D">

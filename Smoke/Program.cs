@@ -15,7 +15,7 @@ class Program
         AppContext.SetSwitch("Switch.System.Windows.Media.ShouldRenderEvenWhenNoDisplayDevicesAreAvailable", true);
         var app = new App();
         app.InitializeComponent();
-        var w = new MainWindow { Width = 1220, Height = 760, ShowActivated = false };
+        var w = new MainWindow(Path.Combine("artifacts", $"display-{Guid.NewGuid():N}.json")) { Width = 1220, Height = 760, ShowActivated = false };
         var dir = Directory.CreateDirectory("artifacts");
         void Capture(string name, Window? window = null)
         {
@@ -92,6 +92,7 @@ class Program
                 }
                 if (w.Workspace.IsVisible || lesson.IsVisible) throw new Exception("Tutorial did not close independently");
                 await BatchScenario.Run(w);
+                await IndicatorScenario.Run(w, Capture);
                 var optimize = Path.Combine(dir.FullName, "Optimization.dxf");
                 File.WriteAllText(optimize, ("0 SECTION 2 HEADER 9 $ACADVER 1 AC1027 9 $INSUNITS 70 4 0 ENDSEC 0 SECTION 2 ENTITIES " +
                     "0 LWPOLYLINE 8 0 90 9 70 1 10 0 20 0 10 40 20 0 10 80 20 0 10 120 20 0 10 120 20 56 10 106 20 70 10 65 20 70 10 0 20 70 10 0 20 35 " +

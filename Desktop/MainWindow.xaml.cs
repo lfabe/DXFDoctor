@@ -19,9 +19,11 @@ public partial class MainWindow : Window
     bool stale;
     bool pendingCut;
     static readonly string Settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DXFDoctor", "laser.json");
-    public MainWindow()
+    public MainWindow() : this(Path.Combine(Path.GetDirectoryName(Settings)!, "indicators.json")) { }
+    internal MainWindow(string indicatorSettingsPath)
     {
         InitializeComponent();
+        SetUpIndicators(indicatorSettingsPath);
         SizeChanged += (_, _) => BrandName.Visibility = ActualWidth < 1110 && review != null ? Visibility.Collapsed : Visibility.Visible;
         MaterialList.ItemsSource = new[] { "Не выбран" }.Concat(Material.Catalogue.Select(m => m.Name))
             .Append("Свой материал").ToArray();
@@ -62,6 +64,8 @@ public partial class MainWindow : Window
     void InvalidateReview()
     {
         stale = true;
+        CopyLength.IsEnabled = CopyMass.IsEnabled = false;
+        CopyLength.ToolTip = CopyMass.ToolTip = "Откройте исходный файл заново.";
         StatusText.Text = "Не проверен · откройте исходник заново";
         StatusText.Foreground = Brushes.Firebrick;
         SaveTools.IsEnabled = Commands.IsEnabled = CleanButton.IsEnabled = Fix.IsEnabled = false;
@@ -156,6 +160,8 @@ public partial class MainWindow : Window
             }, ct);
             ct.ThrowIfCancellationRequested();
             review = loaded.Review;
+            preview = null;
+            PartTab.IsSelected = true;
             pendingCut = loaded.SuggestCut;
             saved = null;
             stale = false;
@@ -238,7 +244,8 @@ public partial class MainWindow : Window
         if (review == null || preview != null) return;
         review.Pricing = pricing;
         UpdateStock(review.Current);
-        PropertiesPanel.ScrollToTop();
+        if (pricing != null) ShowSummary();
+        else PartTab.IsSelected = true;
     }
     async void ConfigureDfm(object sender, RoutedEventArgs e)
     {
@@ -266,6 +273,8 @@ public partial class MainWindow : Window
         }
         Filter.SelectedIndex = 0;
         Refresh();
+        if (profile != null) ShowSummary();
+        else PartTab.IsSelected = true;
         View.Fit();
     });
     async void Recheck(object sender, RoutedEventArgs e)
@@ -340,7 +349,7 @@ public partial class MainWindow : Window
                 : "Назначьте роли всем слоям. Для расчёта детали нужен хотя бы один слой резки."
             : "Весь слой «0» учтён как резка. Подтвердите роль для исправлений и экспорта.";
         SetupButton.Content = setup ? "Настроить профиль" : "Подтвердить резку";
-        StatsTitle.Text = pendingCut ? "Предварительный расчёт" : "Показатели";
+        StatsTitle.Text = pendingCut ? "Предварительно" : "Показатели";
         Undo.IsEnabled = review.CanUndo;
         Redo.IsEnabled = review.CanRedo;
         CleanButton.IsEnabled = !pendingCut && check.Issues.Any(i => i.Fix is ActionKind.Duplicate or ActionKind.Merge);
@@ -384,7 +393,6 @@ public partial class MainWindow : Window
     }
     void SetStats(Revision revision)
     {
-        var b = review!.Initial.Check.Metrics;
         var a = revision.Check.Metrics;
         View.ShapeMetrics = a;
         FillButton.IsEnabled = a.Nesting != null;
@@ -393,13 +401,7 @@ public partial class MainWindow : Window
             : "Заливка доступна после определения замкнутых контуров и площади.";
         View.InvalidateVisual();
         UpdateStock(revision);
-        CutLength.Text = a.CutLengthMm is double length
-            ? $"Длина резки   {length:0.###} мм" + (revision.Check.Incomplete ? " (частично)" : "")
-            : "Длина резки   —";
-        static string Delta(int b, int a) => a == b ? $"{a}" : $"{b} → {a}";
-        Stats.Text = $"Объекты   {Delta(b.Objects, a.Objects)}\nСегменты   {Delta(b.Segments, a.Segments)}\nКомпоненты   {Delta(b.Components, a.Components)}" +
-            $"\nСвободные концы   {Delta(b.FreeEnds, a.FreeEnds)}\nПересечения   {Delta(b.Intersections, a.Intersections)}" +
-            (a.LengthMm == null ? "" : "\n" + string.Join("\n", a.LengthMm.Select(pair => $"{pair.Key}   {pair.Value:0.###} мм")));
+        ShowGeometry(revision);
     }
     void MaterialChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -426,7 +428,7 @@ public partial class MainWindow : Window
         DensityInput.IsEnabled = MaterialList.IsEnabled && MaterialList.SelectedIndex > 0;
         DfmHint.Visibility = dfm == null ? Visibility.Collapsed : Visibility.Visible;
         DfmHint.Text = $"DFM · {dfm?.Name}\n{revision.Check.DfmStatus}";
-        var data = ProductionStats.Calculate(revision.Check, View.ScaleMm, review.Sheet);
+        ShowIndicators(revision);
         CostTotal.Visibility = CostNotes.Visibility = review.Pricing == null ? Visibility.Collapsed : Visibility.Visible;
         if (review.Pricing is { } pricing && review.Estimate(revision, pendingCut) is { } estimate)
         {
@@ -434,26 +436,12 @@ public partial class MainWindow : Window
             CostNotes.Text = PriceWindow.Summary(pricing, estimate);
         }
         var metrics = revision.Check.Metrics;
-        static string Unit(double? n, string unit) => n is double value ? $"{value:0.###} {unit}" : "—";
-        Mass.Text = "Масса   " + (data.MassKg is > 0 and < .001 ? Unit(data.MassKg * 1000, "г") : Unit(data.MassKg, "кг"));
-        Indicators.ItemsSource = new Dictionary<string, string>
-        {
-            ["Габариты"] = data.WidthMm == null ? "—" : $"{data.WidthMm:0.###} × {data.HeightMm:0.###} мм",
-            ["Гравировка"] = Unit(metrics.EngravingLengthMm, "мм") +
-                (revision.Check.Incomplete && metrics.EngravingLengthMm != null ? " (частично)" : ""),
-            ["Площадь детали"] = Unit(metrics.CutAreaMm2, "мм²"),
-            ["Заготовка"] = Unit(data.BlankAreaMm2, "мм²"),
-            ["Использование"] = Unit(data.UtilizationPercent, "%"),
-            ["Внешние контуры"] = data.OutsideContours?.ToString() ?? "—",
-            ["Отверстия"] = metrics.Holes?.ToString() ?? "—",
-            ["Врезки (оценка)"] = data.EstimatedPierces?.ToString() ?? "—"
-        };
         StockHint.Text = revision.Check.Issues.Any(NeedsSetup)
             ? "Нажмите «Настроить профиль» в панели диагностики."
             : metrics.CutAreaMm2 == null
             ? "Площадь и масса недоступны. Проверьте роли, единицы и замкнутость контуров."
-            : "Заготовка по габаритам резки. Одна врезка на контур.";
-        SheetHint.Text = dfm?.Stock != null ? "Материал и толщина заданы в профиле DFM."
+            : "Одна врезка на каждый контур резки.";
+        SheetHint.Text = dfm?.Stock != null ? "Материал и толщина заданы в DFM."
             : MaterialList.SelectedIndex == 0 ? "Для массы выберите материал и задайте толщину."
             : review.Sheet == null ? "Укажите толщину до 10 000 мм и плотность до 100 000 кг/м³. Оба значения должны быть больше нуля."
             : "Уточните плотность для вашей марки.";
@@ -482,6 +470,7 @@ public partial class MainWindow : Window
     }
     void ClearSelection()
     {
+        if (SelectionTab.IsSelected) PartTab.IsSelected = true;
         View.Selected = [];
         View.Focused = null;
         View.InvalidateVisual();
@@ -499,6 +488,7 @@ public partial class MainWindow : Window
         ClearSelection();
         if (entity == null)
             return;
+        ShowSelection();
         View.Selected = [entity.Id];
         DetailTitle.Text = $"#{entity.Id}   {entity.Type}";
         Detail.Text = $"Слой   {entity.Layer}\nРоль   {ProfileWindow.Label(review!.Profile.Of(entity.Layer))}\nHandle   {entity.Handle}\nСегменты   {entity.Edges.Length}" +
@@ -520,7 +510,7 @@ public partial class MainWindow : Window
     {
         if (preview != null || Issues.SelectedItem is not Issue issue)
             return;
-        PropertiesPanel.ScrollToTop();
+        ShowSelection();
         var repair = RepairFor(issue);
         bool trim = repair.Fix == ActionKind.TrimReturn;
         DetailTitle.Text = issue.Code + "   " + issue.Text;
@@ -607,13 +597,13 @@ public partial class MainWindow : Window
             if (plan == null)
             {
                 ClearSelection();
-                PropertiesPanel.ScrollToTop();
+                ShowSelection();
                 DetailTitle.Text = "Оптимизация";
                 Detail.Text = "Нет подходящих участков в пределах заданного допуска. Чертёж не изменён.";
                 return;
             }
             preview = plan;
-            PropertiesPanel.ScrollToTop();
+            ShowSelection();
             ReturnsButton.IsEnabled = OptimizeButton.IsEnabled = MarkButton.IsEnabled = false;
             Commands.IsEnabled = SaveTools.IsEnabled = Layers.IsEnabled = Filter.IsEnabled = Issues.IsEnabled = CleanButton.IsEnabled = Compare.IsEnabled = false;
             Fix.Visibility = CancelPreview.Visibility = Overlay.Visibility = Visibility.Visible;
