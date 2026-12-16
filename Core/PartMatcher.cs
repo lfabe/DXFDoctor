@@ -144,7 +144,9 @@ public static class PartMatcher
     {
         var matches = new Dictionary<BatchItem, string>();
         int group = 0;
-        var valid = items.Where(i => i.Check is { Incomplete: false, Blocking: false, Metrics.Nesting.Length: > 0 });
+        // Inspection chords do not establish equality at matching tolerance.
+        var valid = items.Where(i => i.Check is { Incomplete: false, Blocking: false, Metrics.Nesting.Length: > 0 }
+            && !i.Review!.Current.State.Entities.Any(o => o.Spline != null && i.Review.Profile.Of(o.Layer) != Role.Construction));
         foreach (var set in valid.Select(i =>
         {
             ct.ThrowIfCancellationRequested();

@@ -5,7 +5,7 @@ namespace Doctor;
 
 public static class Inspector
 {
-    record Segment(Edge E, Entity Owner, Box Bounds, Role Role);
+    record Segment(Edge E, Entity Owner, Box Bounds, Role Role, SplineFragment Fragment);
     record Tip(int Index, P Point);
     public static Result Run(Document doc, State state, Profile profile, CancellationToken ct = default)
     {
@@ -21,6 +21,9 @@ public static class Inspector
         double gap = scale == null ? 0 : profile.Gap / mm;
         var layers = new HashSet<string>();
         var lengths = new Dictionary<string, double>();
+        var missingSpline = new HashSet<string>();
+        double maxDeviation = 0;
+        Entity? firstSpline = null;
         var list = new List<Segment>();
         Box? bounds = null;
         Box? cutBounds = null;
@@ -37,14 +40,29 @@ public static class Inspector
             var role = profile.Of(o.Layer);
             if (layers.Add(o.Layer) && role == Role.Unassigned)
                 issues.Add(new("STR-003", Level.Incomplete, "Назначьте роль слоя «" + o.Layer + "»", o.Anchor, [o.Id]));
-            foreach (var e in o.Edges)
+            if (o.Spline is SplineMeasure spline)
+            {
+                bounds = bounds?.Union(spline.Bounds) ?? spline.Bounds;
+                if (role == Role.Cut) cutBounds = cutBounds?.Union(spline.Bounds) ?? spline.Bounds;
+                lengths[o.Layer] = lengths.GetValueOrDefault(o.Layer) + spline.Length * mm;
+                if (role != Role.Construction)
+                {
+                    firstSpline ??= o;
+                    if (scale != null && spline.Length * mm < profile.Short)
+                        issues.Add(new("GEO-004", Level.Warning, "Короткий SPLINE", o.Anchor, [o.Id], spline.Length * mm, profile.Short));
+                }
+            }
+            else if (o.Type == "SPLINE") missingSpline.Add(o.Layer);
+
+            for (int index = 0; index < o.Edges.Length; index++)
             {
                 Check();
+                var e = o.Edges[index];
                 total++;
                 var b = e.Bounds();
                 bounds = bounds?.Union(b) ?? b;
                 if (role == Role.Cut) cutBounds = cutBounds?.Union(b) ?? b;
-                lengths[o.Layer] = lengths.GetValueOrDefault(o.Layer) + e.Length * mm;
+                if (o.Spline == null) lengths[o.Layer] = lengths.GetValueOrDefault(o.Layer) + e.Length * mm;
                 if (role == Role.Construction)
                     continue;
                 if (e.Length <= Eps)
@@ -52,11 +70,18 @@ public static class Inspector
                     issues.Add(new("GEO-003", Level.Error, "Нулевая длина", e.A, [o.Id], e.Length * scale, Eps * scale));
                     continue;
                 }
-                if (scale != null && e.Length * mm < profile.Short)
+                if (o.Spline == null && scale != null && e.Length * mm < profile.Short)
                     issues.Add(new("GEO-004", Level.Warning, "Короткий сегмент", e.Point(.5), [o.Id], e.Length * mm, profile.Short));
-                list.Add(new(e, o, b, role));
+                var fragment = o.Spline?.Fragments[index] ?? default;
+                maxDeviation = Max(maxDeviation, fragment.Deviation);
+                list.Add(new(e, o, b, role, fragment));
             }
         }
+        if (firstSpline != null)
+            issues.Add(new("GEO-013", Level.Warning,
+                "SPLINE: длина и площадь по кривой, контуры и привязки по хордам. Габариты с запасом. В DXF сохраняется сплайн.",
+                firstSpline.Anchor, [firstSpline.Id]));
+        foreach (var layer in missingSpline) lengths.Remove(layer);
         if (!list.Any(s => s.Role == Role.Cut))
             issues.Add(new("STR-005", Level.Incomplete, "Нет геометрии резки для лазерного профиля"));
         bool canEdit = issues.All(i => i.Level != Level.Incomplete);
@@ -173,7 +198,7 @@ public static class Inspector
         var openRoots = free.Select(t => Root(t.Index / 2)).ToHashSet();
         var modified = state.Changes.SelectMany(c => c.Affected).ToHashSet();
         var wholeCopies = new HashSet<(int, int)>();
-        foreach (var (i, j) in Pairs(seg.Select(s => s.Bounds).ToArray(), Max(near, Eps), ct))
+        foreach (var (i, j) in Pairs(seg.Select(s => s.Bounds).ToArray(), Max(near, Eps + 2 * maxDeviation), ct))
         {
             Check();
             var a = seg[i];
@@ -185,7 +210,7 @@ public static class Inspector
             bool safe = canEdit && profile.Clean && a.Owner.Editable && b.Owner.Editable && ids[0] != ids[1] &&
                 a.Owner.Type == b.Owner.Type && a.Owner.Layer == b.Owner.Layer && a.Owner.Attributes == b.Owner.Attributes;
             bool exact = x.Same(y, 0);
-            if (exact || near > 0 && x.Same(y, near))
+            if (exact || near > 0 && (ids[0] != ids[1] || a.Owner.Spline == null) && x.Same(y, near))
             {
                 if (exact && safe && !wholeCopies.Add((ids[0], ids[1])))
                     continue;
@@ -231,8 +256,10 @@ public static class Inspector
             // Duplicate strokes, overlaps and contacts with other layers are still checked.
             if (Letter(a) && Letter(b)) continue;
             bool same = Root(i) == Root(j);
+            bool contact = false;
             foreach (var (p, tangent) in Contacts(x, y))
             {
+                contact = true;
                 if (same && x.End(p) && y.End(p))
                     continue;
                 bool touch = tangent || x.End(p) || y.End(p);
@@ -241,6 +268,24 @@ public static class Inspector
                     same ? "Самопересечение" : touch ? "Касание контуров" : "Пересечение контуров", p, ids));
                 if (x.End(p) != y.End(p) && a.Owner.Layer == b.Owner.Layer)
                     issues.Add(new("GEO-010", level, "Т-образное соединение", p, ids));
+            }
+            // A tangency between two approximation vertices may not hit the
+            // chord itself. Reject ambiguous clearance within the combined
+            // hull deviation rather than silently certifying separation.
+            double uncertainty = a.Fragment.Deviation + b.Fragment.Deviation;
+            if (uncertainty <= 0 || !a.Bounds.Overlaps(b.Bounds, uncertainty + Eps)) continue;
+            if (x.End(y.A) || x.End(y.B))
+            {
+                var at = x.End(y.A) ? y.A : y.B;
+                if (AmbiguousJoin(a, b, at))
+                    issues.Add(new("GEO-014", level, "Возможно повторное пересечение SPLINE рядом со стыком. Проверьте в САПР.", at, ids));
+            }
+            else if (!contact)
+            {
+                var span = Measurements.Gap(x, y);
+                if (span.Length <= uncertainty + Eps)
+                    issues.Add(new("GEO-014", level, "Возможно касание SPLINE. Проверьте участок в САПР.",
+                        span.From, ids, span.Length * scale, uncertainty * scale, Target: span.To));
             }
         }
         if (returns.Count > 0)
@@ -271,15 +316,40 @@ public static class Inspector
             (area, holes, nesting) = Areas(cuts, seg, ends, mm, ct);
         }
         bool unitsKnown = !issues.Any(i => i.Code == "STR-001");
-        double? engraving = unitsKnown && layers.All(l => profile.Of(l) != Role.Unassigned)
+        double? engraving = unitsKnown && !missingSpline.Any(l => profile.Of(l) == Role.Engrave) && layers.All(l => profile.Of(l) != Role.Unassigned)
             ? lengths.Where(pair => profile.Of(pair.Key) == Role.Engrave).Sum(pair => pair.Value)
             : null;
-        double? cutLength = cuts.Length == 0 || !unitsKnown
+        double? cutLength = cuts.Length == 0 || !unitsKnown || missingSpline.Any(l => profile.Of(l) == Role.Cut)
             ? null
             : lengths.Where(pair => profile.Of(pair.Key) == Role.Cut).Sum(pair => pair.Value);
         var result = new Result(issues.OrderByDescending(i => i.Fix != ActionKind.None).ThenBy(i => i.Level).ThenBy(i => i.Code, StringComparer.Ordinal).ToArray(),
-            new(state.Entities.Length, total, groups.Length, free.Count, crossings, bounds, scale == null ? null : lengths, cutLength, area, holes, nesting, cutBounds, engraving));
+            new(state.Entities.Length, total, groups.Length, free.Count, crossings, bounds, unitsKnown ? lengths : null, cutLength, area, holes, nesting, cutBounds, engraving)
+            { HasCutSpline = list.Any(s => s.Role == Role.Cut && s.Owner.Spline != null) });
         return Dfm.Check(result, profile.Dfm, scale, ct);
+    }
+
+    // The positive-weight control hull lies inside a cone at a common
+    // endpoint. Disjoint cones rule out a second meeting in these fragments.
+    static bool AmbiguousJoin(Segment a, Segment b, P at)
+    {
+        static (P Axis, double Angle) Cone(Segment s, P at, Segment other)
+        {
+            var e = s.E;
+            bool forward = (at - e.A).Len() <= Eps;
+            if (e.Line)
+                return forward ? (e.B - e.A, s.Fragment.StartAngle) : (e.A - e.B, s.Fragment.EndAngle);
+            var tangent = ((forward ? e.A : e.B) - e.C).Left() * (Sign(e.Sweep) * (forward ? 1 : -1));
+            double reach = other.E.Length + other.Fragment.Deviation + Eps;
+            // A circle's secant rotates by half the swept angle. A major
+            // arc can also approach the vertex from its far end.
+            double half = Abs(e.Sweep) / 2;
+            if (half <= PI / 2 || (e.A - e.B).Len() > reach)
+                half = Min(half, Asin(Min(1, reach / (2 * e.Radius))));
+            return (tangent, half);
+        }
+        var x = Cone(a, at, b);
+        var y = Cone(b, at, a);
+        return Atan2(Abs(x.Axis.Cross(y.Axis)), x.Axis.Dot(y.Axis)) <= x.Angle + y.Angle;
     }
 
     static bool Letter(Segment s) => s.Role == Role.Engrave && s.Owner.Layer == Marking.Layer;
@@ -389,7 +459,8 @@ public static class Inspector
                 var e = seg[i / 2].E;
                 ids.Add(seg[i / 2].Owner.Id);
                 path.Add(i % 2 == 0 ? e : e with { A = e.B, B = e.A, Sweep = -e.Sweep });
-                twice += (i % 2 == 0 ? 1 : -1) * ((e.A - p).Cross(e.B - p) + e.Radius * e.Radius * (e.Sweep - Sin(e.Sweep)));
+                twice += (i % 2 == 0 ? 1 : -1) * ((e.A - p).Cross(e.B - p) + e.Radius * e.Radius * (e.Sweep - Sin(e.Sweep))
+                    + seg[i / 2].Fragment.TwiceArea);
                 if (e.Circle)
                     break;
                 var node = ends[i ^ 1]!;

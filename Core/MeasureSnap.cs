@@ -10,7 +10,7 @@ public readonly record struct SnapPoint(P Point, SnapKind Kind);
 /// <summary>Snaps in drawing units. The view supplies the search radius at its current zoom.</summary>
 public sealed class MeasureSnap
 {
-    readonly record struct Item(Edge Edge, string Layer, Box Bounds);
+    readonly record struct Item(Edge Edge, string Layer, Box Bounds, int SplineId, bool Start, bool End);
     readonly Item[] items;
     readonly Box[] blocks;
     const int BlockSize = 64;
@@ -20,11 +20,13 @@ public sealed class MeasureSnap
     {
         var entries = new List<Item>();
         foreach (var entity in objects)
-        foreach (var edge in entity.Edges)
+        for (int i = 0; i < entity.Edges.Length; i++)
         {
+            var edge = entity.Edges[i];
             // An arc's centre can lie well outside its swept bounds.
             var box = edge.Bounds();
-            entries.Add(new(edge, entity.Layer, edge.Line ? box : box.Add(edge.C)));
+            entries.Add(new(edge, entity.Layer, edge.Line ? box : box.Add(edge.C),
+                entity.Spline == null ? 0 : entity.Id, i == 0, i == entity.Edges.Length - 1));
         }
         items = entries.ToArray();
         blocks = new Box[(items.Length + BlockSize - 1) / BlockSize];
@@ -50,7 +52,7 @@ public sealed class MeasureSnap
                 ref readonly var item = ref items[j];
                 if (j == skip || !search.Overlaps(item.Bounds, radius) || hidden.Contains(item.Layer)) continue;
                 var edge = item.Edge;
-                if (edge.Length <= Edge.Eps || mode == MeasureMode.Angle && !edge.Line ||
+                if (edge.Length <= Edge.Eps || mode == MeasureMode.Angle && (!edge.Line || item.SplineId != 0) ||
                     mode is MeasureMode.Radius or MeasureMode.Diameter && edge.Line) continue;
                 double d = edge.Distance(cursor);
                 if (d <= radius)
@@ -69,7 +71,7 @@ public sealed class MeasureSnap
         SnapPoint? feature = null, nearest = null;
         double best = radius, projectionLimit = radius * .7;
         // Keep pair testing bounded even in a zoomed-out, very dense drawing.
-        var local = new List<(Edge Edge, double Distance)>(32);
+        var local = new List<(Edge Edge, double Distance, int SplineId)>(32);
 
         void Offer(P point, SnapKind kind)
         {
@@ -94,9 +96,10 @@ public sealed class MeasureSnap
                 var e = item.Edge;
                 if (!e.Circle)
                 {
-                    Offer(e.A, SnapKind.Endpoint);
-                    Offer(e.B, SnapKind.Endpoint);
-                    Offer(e.Point(.5), SnapKind.Midpoint);
+                    // Internal tessellation nodes are not native endpoints.
+                    if (item.SplineId == 0 || item.Start) Offer(e.A, SnapKind.Endpoint);
+                    if (item.SplineId == 0 || item.End) Offer(e.B, SnapKind.Endpoint);
+                    if (item.SplineId == 0) Offer(e.Point(.5), SnapKind.Midpoint);
                 }
                 if (!e.Line)
                 {
@@ -123,7 +126,7 @@ public sealed class MeasureSnap
                 while (slot > 0 && local[slot - 1].Distance > distance) slot--;
                 if (slot >= 32) continue;
                 if (local.Count == 32) local.RemoveAt(31);
-                local.Insert(slot, (e, distance));
+                local.Insert(slot, (e, distance, item.SplineId));
             }
         }
         for (int i = 0; i < local.Count; i++)
@@ -134,7 +137,8 @@ public sealed class MeasureSnap
             // Coincident curves have no unique intersection.
             if (!a.Line && !b.Line && (a.C - b.C).Len() <= Edge.Eps) continue;
             foreach (var hit in a.Hits(b))
-                Offer(hit.Point, SnapKind.Intersection);
+                if (local[i].SplineId == 0 || local[i].SplineId != local[j].SplineId || !a.End(hit.Point) || !b.End(hit.Point))
+                    Offer(hit.Point, SnapKind.Intersection);
         }
         return feature ?? nearest;
     }

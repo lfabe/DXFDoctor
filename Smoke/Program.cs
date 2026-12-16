@@ -139,6 +139,8 @@ class Program
                 await w.LoadDrawing(single);
                 if (w.ExportButton.IsEnabled || !w.SetupButton.IsVisible || !w.Mass.Text.Contains("—"))
                     throw new Exception("Role confirmation and sheet must be local to each drawing");
+                await SplineScenario.Run(w, dir.FullName);
+                Capture("spline");
                 var sample = Path.Combine(AppContext.BaseDirectory, "Plate.dxf");
                 await w.LoadDrawing(sample);
                 if (w.ExportButton.IsEnabled || !w.SaveTools.IsEnabled || !w.SetupButton.IsVisible)

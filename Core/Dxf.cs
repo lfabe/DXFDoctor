@@ -5,7 +5,7 @@ using static System.Math;
 
 namespace Doctor;
 
-public static class Dxf
+public static partial class Dxf
 {
     const int MaxBytes = 64 * 1024 * 1024;
     public static void VerifySource(Document doc)
@@ -126,6 +126,7 @@ public static class Dxf
         Encoding enc = modern ? new UTF8Encoding(false, true) : Encoding.GetEncoding(page == "ANSI_1252" ? 1252 : 1251);
         if (!modern && page is not ("ANSI_1251" or "ANSI_1252") && bytes.Any(b => b >= 128))
             issues.Add(new("STR-002", Level.Incomplete, "Неизвестная кодировка " + page));
+        var splines = new SplineReader(units, ct);
         int stop = first;
         int count = 0;
         while (stop < last)
@@ -161,6 +162,7 @@ public static class Dxf
                 edit = false;
             }
             var edges = new List<Edge>();
+            SplineMeasure? spline = null;
             try
             {
                 if (layer.Length is 0 or > 255 || head.Count(z => z.Code == 8) > 1)
@@ -206,6 +208,9 @@ public static class Dxf
                             }
                             break;
                         }
+                    case "SPLINE":
+                        if (edit) spline = splines.Read(head, edges);
+                        break;
                     case "LWPOLYLINE":
                     case "POLYLINE":
                         {
@@ -267,6 +272,11 @@ public static class Dxf
                         break;
                 }
             }
+            catch (SplineProblem problem)
+            {
+                Problem(problem.Code, problem.Message, problem.At);
+                edges.Clear();
+            }
             catch (FormatException)
             {
                 Problem("STR-004", "Отсутствует или некорректно задан параметр " + type);
@@ -286,7 +296,7 @@ public static class Dxf
                     || type != "LINE" && z.Code == 40 || type == "ARC" && z.Code is 50 or 51));
             string attr = edit ? string.Join("\n", parts.SelectMany(part => part).Where(z => z.Code != 5 && (poly || z.Code is not (10 or 20 or 11 or 21 or 40 or 50 or 51)))
                 .Select(z => $"{z.Code}:{z.Value}")) : "";
-            entities.Add(new(id, type, layer, handle, edges.ToArray(), start, stop, attr, edit));
+            entities.Add(new(id, type, layer, handle, edges.ToArray(), start, stop, attr, edit) { Spline = spline });
         }
         if (entities.Select(o => o.Layer).Distinct().Take(1025).Count() > 1024)
             throw new InvalidDataException("Превышен лимит 1024 слоёв.");

@@ -65,7 +65,10 @@ public record Contour(int[] Objects, int Depth, double AreaMm2)
 }
 public record Metrics(int Objects, int Segments, int Components, int FreeEnds, int Intersections,
     Box? Bounds, Dictionary<string, double>? LengthMm, double? CutLengthMm, double? CutAreaMm2, int? Holes, Contour[]? Nesting,
-    Box? CutBounds, double? EngravingLengthMm);
+    Box? CutBounds, double? EngravingLengthMm)
+{
+    internal bool HasCutSpline { get; init; }
+}
 public record Result(Issue[] Issues, Metrics Metrics)
 {
     [System.Text.Json.Serialization.JsonIgnore]
@@ -80,6 +83,8 @@ public record Entity(int Id, string Type, string Layer, string Handle, Edge[] Ed
     int Start, int End, string Attributes, bool Editable)
 {
     public P? Anchor => Edges.Length == 0 ? null : Edges[0].A;
+    internal SplineMeasure? Spline { get; init; }
+    public double Length => Spline?.Length ?? Edges.Sum(e => e.Length);
     internal string? Replacement { get; init; }
 }
 public record Change(ActionKind Kind, string Rule, int[] Affected, int? Removed,

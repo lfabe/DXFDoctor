@@ -38,6 +38,8 @@ public static class Dfm
                     Add(new("DFM-006", Level.Warning, "Превышена высота рабочего поля",
                         new(bounds.L, bounds.B), null, h, rules.MaxHeight, Target: new(bounds.L, bounds.T)));
             }
+            if (m.HasCutSpline)
+                Add(new("DFM-000", Level.Warning, "SPLINE: DFM по хордам не подтверждает радиусы, углы и точные зазоры."));
             var loops = m.Nesting;
             if (loops == null)
             {

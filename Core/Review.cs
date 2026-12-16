@@ -246,7 +246,7 @@ public static class Reports
         {
             Engine = $"DXF Doctor {typeof(Reports).Assembly.GetName().Version!.ToString(3)}",
             Schema = 1,
-            Scope = "ENTITIES XY · LINE ARC CIRCLE LWPOLYLINE POLYLINE 2D · Construction исключён из геометрической проверки",
+            Scope = "ENTITIES XY · LINE ARC CIRCLE LWPOLYLINE POLYLINE 2D SPLINE (контрольные точки и узлы) · Construction исключён из геометрической проверки",
             NumericEpsilonDrawingUnits = Edge.Eps,
             Source = new
             {
@@ -331,7 +331,7 @@ public static class Reports
                 var a = reopened.Original[i];
                 var b = rev.State.Entities[i];
                 if (a.Layer != b.Layer || a.Handle != b.Handle || a.Type != b.Type || a.Attributes != b.Attributes
-                    || !a.Edges.SequenceEqual(b.Edges))
+                    || a.Spline?.Length != b.Spline?.Length || !a.Edges.SequenceEqual(b.Edges))
                     throw new InvalidDataException("Не совпали данные объекта #" + b.Id);
             }
             var result = Inspector.Run(reopened, reopened.Initial, review.Profile, ct);

@@ -492,7 +492,7 @@ public partial class MainWindow : Window
         View.Selected = [entity.Id];
         DetailTitle.Text = $"#{entity.Id}   {entity.Type}";
         Detail.Text = $"Слой   {entity.Layer}\nРоль   {ProfileWindow.Label(review!.Profile.Of(entity.Layer))}\nHandle   {entity.Handle}\nСегменты   {entity.Edges.Length}" +
-            $"\nДлина   {entity.Edges.Sum(e => e.Length):0.######} {Units(View.ScaleMm)}";
+            $"\nДлина   {entity.Length:0.######} {Units(View.ScaleMm)}";
         if (entity.Edges.Length == 1)
         {
             var edge = entity.Edges[0];
