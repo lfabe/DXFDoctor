@@ -33,8 +33,34 @@ foreach ($f in $doc.GetElementsByTagName('File')) {
     if ($original.Hash -ne $stored.Hash) { throw "Mismatch in $relative" }
 }
 if ($seen.Count -ne (Get-ChildItem $target -Recurse -File).Count) { throw 'Incomplete cabinet' }
-foreach ($line in Get-Content dist/SHA256SUMS.txt) {
-    $hash, $name = $line -split '  '
-    if ((Get-FileHash -LiteralPath (Join-Path 'dist' $name)).Hash -ne $hash) { throw "Invalid digest for $name" }
+
+# Derive both names from the build, not from the untrusted list of checksums.
+$archive = "dist/DXFDoctor-$version-win-x64.zip"
+$expected = Get-FileHash -LiteralPath $archive,$msi -Algorithm SHA256 | ForEach-Object {
+    '{0}  {1}' -f $_.Hash.ToLowerInvariant(), [IO.Path]::GetFileName($_.Path)
 }
-Write-Output "Verified $($seen.Count) files, open command, per-user registration and release checksums."
+if (Compare-Object $expected @(Get-Content -LiteralPath dist/SHA256SUMS.txt) -CaseSensitive) {
+    throw 'Expected exactly one matching SHA-256 digest for each of the MSI and ZIP.'
+}
+
+# A correct archive hash does not prove the portable files match the MSI.
+$files = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+foreach ($file in Get-ChildItem -LiteralPath $target -File -Recurse) {
+    $name = [IO.Path]::GetRelativePath($target, $file.FullName).Replace('\', '/')
+    $files.Add("DXFDoctor/$name", $file.FullName)
+}
+$zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $archive).Path)
+try {
+    foreach ($entry in $zip.Entries) {
+        $name = $entry.FullName.Replace('\', '/')
+        if (!$files.ContainsKey($name)) { throw "Unexpected or duplicate ZIP entry: $name" }
+        $stream = $entry.Open()
+        try { $stored = Get-FileHash -InputStream $stream -Algorithm SHA256 }
+        finally { $stream.Dispose() }
+        if ($stored.Hash -ne (Get-FileHash -LiteralPath $files[$name]).Hash) { throw "ZIP mismatch: $name" }
+        [void]$files.Remove($name)
+    }
+    if ($files.Count) { throw "Missing ZIP entries: $($files.Count)" }
+}
+finally { $zip.Dispose() }
+Write-Output "Verified $($seen.Count) files in MSI and ZIP, open command, per-user registration and release checksums."

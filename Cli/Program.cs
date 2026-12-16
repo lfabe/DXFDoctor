@@ -6,8 +6,8 @@ using Doctor;
 Console.OutputEncoding = Encoding.UTF8;
 if (args.Length == 0 || args is ["--help"] or ["-h"])
 {
-    Console.WriteLine("""
-        DXF Doctor 1.0.0
+    Console.WriteLine($$"""
+        DXF Doctor {{ReleaseCheck.Installed}}
         DXFDoctor.Cli INPUT --out NEW_DIR [параметры]
           INPUT                DXF или папка, без подпапок
           --cut СЛОЙ           назначить резку, например --cut 0

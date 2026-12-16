@@ -48,8 +48,11 @@ jobs:
         run: dotnet tool install wix --tool-path artifacts/wix4 --version 4.0.6
       - name: Build per-user MSI
         run: ./Installer/Build.ps1
-      - name: Verify MSI contents, registration and SHA-256
+      - name: Compare MSI and ZIP contents; verify registration and SHA-256
         run: ./Installer/Verify.ps1
+      - name: Launch the packaged CLI and desktop from a clean ZIP extraction
+        timeout-minutes: 2
+        run: ./tools/TestPublished.ps1
       - name: Save packages for manual release
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
